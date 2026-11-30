@@ -1,0 +1,72 @@
+[
+  {
+    "id": "S01",
+    "category": "short",
+    "target_seconds": "5-10s",
+    "reference": "Run pytest on the unit tests and show me why the state machine transition failed.",
+    "tech_terms": ["pytest", "state machine"]
+  },
+  {
+    "id": "S02",
+    "category": "short",
+    "target_seconds": "5-10s",
+    "reference": "Ask agy to refactor the clipboard module so it falls back to wl-copy on Wayland.",
+    "tech_terms": ["agy", "wl-copy", "Wayland"]
+  },
+  {
+    "id": "S03",
+    "category": "short",
+    "target_seconds": "5-15s",
+    "reference": "Initialize a uv virtual environment with Python 3.12 and install faster-whisper and sherpa-onnx.",
+    "tech_terms": ["uv", "Python", "faster-whisper", "sherpa-onnx"]
+  },
+  {
+    "id": "M01",
+    "category": "medium",
+    "target_seconds": "20-40s",
+    "reference": "Okay, so I want you to update the audio capture module so that it uses GStreamer with pipewiresrc, converts the stream to 16 kilohertz mono, and emits live audio levels without blocking the GTK4 main loop.",
+    "tech_terms": ["GStreamer", "pipewiresrc", "GTK4"]
+  },
+  {
+    "id": "M02",
+    "category": "medium",
+    "target_seconds": "25-45s",
+    "reference": "Look at the settings screen in UTTER. We need a PyGObject libadwaita preferences page where I can choose my microphone, switch between toggle mode and hold mode, and set the idle model unload timeout to ten minutes.",
+    "tech_terms": ["UTTER", "PyGObject", "libadwaita"]
+  },
+  {
+    "id": "M03",
+    "category": "medium",
+    "target_seconds": "25-45s",
+    "reference": "Make sure APHELION never runs out of memory when transcribing long instructions. If the worker process hits an error or crashes, keep the session audio in RAM so the user can hit retry instead of re-recording.",
+    "tech_terms": ["APHELION", "RAM"]
+  },
+  {
+    "id": "M04",
+    "category": "medium",
+    "target_seconds": "25-45s",
+    "reference": "Check whether the XDG GlobalShortcuts portal works cleanly over D-Bus on Fedora 45 with GNOME 51. If hold-to-record sends both activated and deactivated signals, wire it up alongside the toggle shortcut Super+Alt+Space.",
+    "tech_terms": ["XDG", "GlobalShortcuts", "D-Bus", "Fedora", "GNOME"]
+  },
+  {
+    "id": "L01",
+    "category": "long",
+    "target_seconds": "60-120s",
+    "reference": "Let us plan the two-process architecture carefully before writing code. The UI process should stay on system Python 3.15 with GTK4 and libadwaita so we get native Fedora styling and low memory usage. Meanwhile, the speech engine worker should run inside a separate uv environment on Python 3.12 so prebuilt wheels like onnxruntime and ctranslate2 install cleanly without needing a compiler. Communication between the two processes should use length-prefixed frames over standard input and output: JSON for control messages like session start, partial text, and errors, and raw PCM bytes for the microphone audio. Also make sure we write unit tests for the protocol codec, the state machine, and the text cleanup pipeline, and run ruff and mypy before every commit.",
+    "tech_terms": ["Python", "GTK4", "libadwaita", "Fedora", "uv", "onnxruntime", "ctranslate2", "JSON", "PCM", "ruff", "mypy"]
+  },
+  {
+    "id": "L02",
+    "category": "long",
+    "target_seconds": "60-120s",
+    "reference": "For the text cleanup pipeline, I want each step to be local, fast, and individually toggleable in config.toml. First, remove filler words like um and uh without breaking real words. Second, apply my custom vocabulary list so technical identifiers like PyGObject, GStreamer, pipewiresrc, agy, APHELION, and UTTER always come out spelled correctly. Third, handle spoken formatting commands such as new line and new paragraph, plus optional spoken punctuation that stays off by default. Finally, never log the transcript text, never save microphone audio to disk, and only store recent text history when the user explicitly enables it in settings.",
+    "tech_terms": ["config.toml", "PyGObject", "GStreamer", "pipewiresrc", "agy", "APHELION", "UTTER"]
+  },
+  {
+    "id": "L03",
+    "category": "long",
+    "target_seconds": "60-90s",
+    "reference": "Hello, I am Gideon and I want you to audit this whole codebase carefully. Look for every bug, edge case, and architecture flaw across the application, and write a clean markdown report of all the issues found inside a temporary folder called tmp. Make sure the tmp directory is listed in gitignore so those temporary notes are never committed to git. After that, fix the broken unit tests, verify the GTK4 interface stays responsive while transcribing, and summarize every file you changed so I can review the diff before we merge the branch into main.",
+    "tech_terms": ["Gideon", "markdown", "tmp", "gitignore", "git", "GTK4", "diff", "main"]
+  }
+]

@@ -54,3 +54,4 @@ engine/.venv/bin/pytest engine/tests 2>/dev/null || true
 5. **Never block the GTK main thread** during model load or inference (SRS-TRN-04).
 6. **Never skip tests, `ruff`, or `mypy`** before declaring a phase or task complete.
 7. **Update `docs/PROGRESS.md`** whenever phase items or exit criteria are completed.
+8. **Use one git branch per phase** (`phase-<N>-<slug>`). Keep `main` restricted to verified, completed phases.

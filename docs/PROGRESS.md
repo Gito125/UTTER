@@ -2,21 +2,23 @@
 
 *Speak. Transcribe. Create.*
 
-Each phase must meet **all exit criteria** (functionality, tests, lint/type-checks, and review) before advancing to the next phase.
+Each phase must meet **all exit criteria** (functionality, tests, lint/type-checks, and review) before merging into `main` and advancing to the next phase.
+
+> **Branching workflow:** Every phase is developed on its own dedicated branch (`phase-<N>-<slug>`). Completed phases stay cleanly tagged/branched and merge into `main` only after passing all exit criteria.
 
 ---
 
 ## Phase Overview
 
-| Phase | Name | Status |
-|---|---|---|
-| Phase 0 | Foundation | ✅ Complete |
-| Phase 1 | Voice Lab (APHELION Benchmark Spike) | 🔄 In Progress |
-| Phase 2 | Core Loop (v0.1) | ⏳ Pending |
-| Phase 3 | Polish & Accessibility | ⏳ Pending |
-| Phase 4 | Workflow & Power Features (v0.2) | ⏳ Pending |
-| Phase 5 | Agent Handoff (v0.3) | ⏳ Pending |
-| Phase 6+ | Future / Opt-in Cloud & AI Polish | 📋 Backlog |
+| Phase | Name | Branch | Status |
+|---|---|---|---|
+| Phase 0 | Foundation | `phase-0-foundation` | ✅ Complete (merged to `main`) |
+| Phase 1 | Voice Lab (APHELION Benchmark Spike) | `phase-1-voice-lab` | ✅ Complete (merged to `main`) |
+| Phase 2 | Core Loop (v0.1) | `phase-2-core-loop` | 🔄 In Progress |
+| Phase 3 | Polish & Accessibility | `phase-3-polish` | ⏳ Pending |
+| Phase 4 | Workflow & Power Features (v0.2) | `phase-4-workflow` | ⏳ Pending |
+| Phase 5 | Agent Handoff (v0.3) | `phase-5-agent-handoff` | ⏳ Pending |
+| Phase 6+ | Future / Opt-in Cloud & AI Polish | `phase-6-future` | 📋 Backlog |
 
 ---
 
@@ -45,14 +47,15 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 **Goal:** Measure real local speech-to-text models on your voice on APHELION and verify Wayland/GNOME capabilities before committing to implementation details.
 
 ### Deliverables
-- [ ] Wayland/GNOME capability checks: `GlobalShortcuts` portal, `PipeWire`/`GStreamer` mic enumeration, `wl-copy` / `Gdk.Clipboard`
-- [ ] Isolated `engine/.venv` (Python 3.12) with `faster-whisper`, `sherpa-onnx`, `onnxruntime`, `jiwer`
-- [ ] Interactive voice sample recorder (`bench/record_samples.py`) + 10-prompt recording guide (`bench/RECORDING_GUIDE.md`)
-- [ ] Automated benchmark harness (`bench/run_benchmark.py`) measuring WER, technical-term accuracy, RTF, peak RSS, CPU load, model load time, disk size, chunked vs whole-file accuracy, and word confidence availability
-- [ ] User records ~10 real voice samples (3 short, 4 medium, 3 long) with verified ground-truth transcripts
-- [ ] Benchmark run completed and documented in `docs/BENCHMARKS.md`
-- [ ] ADR 0005 finalized with winning engine/model; ADR 0007 finalized with hotkey strategy
-- [ ] Losing models cleaned up to save disk space
+- [x] Wayland/GNOME capability checks: `GlobalShortcuts` portal v2 verified, `PipeWire`/`GStreamer` mic enumeration verified (Built-in + BT), `wl-copy` / `wl-paste` verified
+- [x] Isolated `engine/.venv` (Python 3.12) with `faster-whisper`, `sherpa-onnx`, `onnxruntime`, `jiwer`
+- [x] Interactive voice sample recorder (`bench/record_samples.py`) + 10-prompt recording guide (`bench/RECORDING_GUIDE.md`)
+- [x] Automated benchmark harness (`bench/run_benchmark.py`) + engine adapters (`faster-whisper`, `sherpa-onnx`) + Silero VAD chunker (`engine/src/utter_engine/vad.py`) with unit tests passing
+- [x] User records real voice samples on APHELION (Built-in mic: `S01` + `S02` free speech; Bluetooth mic: 9 scripted clips `S01`, `S03`, `M01`–`M04`, `L01`–`L03`)
+- [x] Benchmark run completed and documented in `docs/BENCHMARKS.md`
+- [x] ADR 0005 finalized with winning engine/model (`parakeet-tdt-0.6b-v2-int8` default + `small.en` & `base.en` modes)
+- [x] ADR 0007 finalized with verified GNOME 51 hotkey strategy
+- [x] Cached models retained on disk per user decision (3 active modes configured)
 
 ### Exit Criteria
 - `docs/BENCHMARKS.md` contains reproducible measurements from APHELION on your real voice.
