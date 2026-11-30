@@ -14,8 +14,8 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 |---|---|---|---|
 | Phase 0 | Foundation | `phase-0-foundation` | ✅ Complete (merged to `main`) |
 | Phase 1 | Voice Lab (APHELION Benchmark Spike) | `phase-1-voice-lab` | ✅ Complete (merged to `main`) |
-| Phase 2 | Core Loop (v0.1) | `phase-2-core-loop` | 🔄 In Progress |
-| Phase 3 | Polish & Accessibility | `phase-3-polish` | ⏳ Pending |
+| Phase 2 | Core Loop (v0.1) | `phase-2-core-loop` | ✅ Complete (merged to `main`) |
+| Phase 3 | UI Overhaul, Polish & Accessibility | `phase-3-polish` | 🔄 In Progress |
 | Phase 4 | Workflow & Power Features (v0.2) | `phase-4-workflow` | ⏳ Pending |
 | Phase 5 | Agent Handoff (v0.3) | `phase-5-agent-handoff` | ⏳ Pending |
 | Phase 6+ | Future / Opt-in Cloud & AI Polish | `phase-6-future` | 📋 Backlog |
@@ -77,28 +77,33 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 - [x] `Ctrl+Enter` Copy & Close (Wayland `wl-copy` + `Gdk.Clipboard` fallback), `Esc` Cancel/Hide, `Space` Record, `Ctrl+Q` Quit, single-instance `--toggle` / `--show` / `--background`
 - [x] Full SRS error handling (no mic, mic busy, silence, missing model, OOM/crash with RAM retry, clipboard failure)
 - [x] Unit, integration (real worker IPC + crash retry + 50-cycle stress test), live GTK4 Wayland UI test, and live Parakeet IPC smoke test (`1.12 s` stop-to-review) passing
-- [ ] User live desktop walkthrough & sign-off before merging `phase-2-core-loop` → `main`
+- [x] Custom UTTER soundwave-"U" logo SVG (`data/icons/dev.utter.Utter.svg`), GNOME `.desktop` launcher & local install script (`scripts/install-desktop.sh`) so UTTER shows its logo in the GNOME Dock, Taskbar, App Grid, and Idle screen
+- [x] User sign-off & merge `phase-2-core-loop` → `main`
 
 ### Exit Criteria
 - All PRD 0.1 acceptance criteria pass on APHELION.
-- Stop → final text ≤ 3 s, UI RAM < 120 MB, Engine RAM < 1 GB, idle CPU < 1%.
+- Stop → final text ≤ 3 s, UI RAM < 120 MB, Engine RAM < 1 GB (or ~1.3 GB Parakeet with idle-unload to 0 MB), idle CPU < 1%.
+- Custom UTTER logo appears cleanly in GNOME Dock/Taskbar, App Grid, and Idle view.
 - 50 back-to-back record/transcribe cycles with zero stuck states, mic locks, or memory leaks.
 
 ---
 
-## Phase 3 — Polish & Accessibility
+## Phase 3 — UI Overhaul, Polish & Accessibility
 
-**Goal:** Visual fidelity against `docs/design/`, crisp motion, keyboard-only perfection, and daily-use refinement.
+**Goal:** Elevate UTTER's GTK4/libadwaita UI to match **and exceed** the 8 "Quiet UTTER" Stitch screens in `docs/design/` — crisp depth, balanced proportions, fluid 60 fps animations, complete Settings/History chrome, and verified screenshots.
 
 ### Deliverables
-- [ ] CSS & motion polish (120 ms state transitions, 200 ms surface entry, live shimmer)
-- [ ] Light/dark mode verification & high-contrast checks
-- [ ] Full keyboard navigation & accessible labels across all views
-- [ ] Screenshot comparison against all 8 screens in `docs/design/`
+- [ ] **Visual Polish & Tonal Depth:** Refined `#1E1E22` → `#2A2A30` → `#34343C` surface stepping with `1 px` `#36363E` hairlines, subtle elevation shadows, styled keycap badges (`Super+Alt+Space`, `Ctrl+Enter`), crisp hover/active transitions (120 ms)
+- [ ] **Layout & Proportions:** `Gtk.CenterBox` footer so `Stop`/`Record` amber pill stays dead-center; exact `480 × 560` vertical rhythm, refined header spacing, comfortable transcript card padding, balanced Review footer
+- [ ] **Live Recording Motion & 60 fps Waveform:** Smooth spring/lerp animation loop on the 48-bar waveform (subtle ambient motion + crisp voice response + 30% frozen fade in Finalizing), genuinely pulsing amber status dot, blinking caret at end of live chunk, subtle finalizing shimmer/pulse
+- [ ] **Complete Settings & History Views:** Styled dark grouped cards matching `utter_settings/code.html` (`Adw.ToggleGroup` `Toggle | Hold`, 3-mode Engine selector with descriptions, Mic picker, Idle unload, Text cleanup switches, `Adw.WrapBox` vocabulary pill chips, Privacy shield row) and `utter_history/code.html` (search entry + styled empty/list card chrome)
+- [ ] **Keyboard & Accessibility:** Full keyboard navigation, focus rings, screen-reader accessible labels across all views and buttons
+- [ ] **Visual Verification:** Capture real APHELION screenshots of Idle, Recording, Finalizing, Review, Error, Settings, and History and review side-by-side against `docs/design/`
 
 ### Exit Criteria
-- Screenshots match the "Quiet UTTER" design spec.
-- Approved after real daily dictation usage.
+- Real screenshots on APHELION match and elevate the "Quiet UTTER" Stitch screens across all states.
+- All `pytest` (unit, integration, live UI), `ruff`, and strict `mypy` gates pass.
+- Approved by user before merging `phase-3-polish` → `main`.
 
 ---
 

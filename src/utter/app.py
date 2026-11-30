@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Any
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from utter import APP_ID, APP_NAME, __version__  # noqa: E402
 from utter.audio.capture import GStreamerAudioCapture  # noqa: E402
@@ -17,6 +18,17 @@ from utter.config.settings import default_log_path, load_settings  # noqa: E402
 from utter.core.controller import UtterController  # noqa: E402
 from utter.destinations.clipboard import ClipboardDestination  # noqa: E402
 from utter.ui.window import UtterWindow, load_app_css  # noqa: E402
+
+
+def register_app_icons() -> None:
+    """Register UTTER's bundled icons with GTK and set the default window icon."""
+    display = Gdk.Display.get_default()
+    if display is not None:
+        repo_icons = Path(__file__).resolve().parents[2] / "data" / "icons"
+        if repo_icons.is_dir():
+            theme = Gtk.IconTheme.get_for_display(display)
+            theme.add_search_path(str(repo_icons))
+    Gtk.Window.set_default_icon_name(APP_ID)
 
 
 def configure_logging() -> None:
@@ -79,6 +91,7 @@ class UtterApplication(Adw.Application):
         Adw.Application.do_startup(self)
         configure_logging()
         Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+        register_app_icons()
         load_app_css()
 
         settings = load_settings()

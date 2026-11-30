@@ -12,7 +12,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
-from utter import APP_NAME  # noqa: E402
+from utter import APP_ID, APP_NAME  # noqa: E402
 from utter.audio.capture import AudioDevice, list_microphones  # noqa: E402
 from utter.config.settings import MODEL_PROFILES  # noqa: E402
 from utter.core.controller import UtterController  # noqa: E402
@@ -21,6 +21,7 @@ from utter.core.state import AppState, EngineState, ErrorInfo  # noqa: E402
 from utter.ui.widgets.waveform import WaveformWidget  # noqa: E402
 
 CSS_PATH = Path(__file__).resolve().parent / "style.css"
+LOGO_SVG_PATH = Path(__file__).resolve().parents[3] / "data" / "icons" / f"{APP_ID}.svg"
 
 
 def load_app_css() -> None:
@@ -57,6 +58,7 @@ class UtterWindow(Adw.ApplicationWindow):
         self._updating_settings_ui = False
 
         self.set_title(APP_NAME)
+        self.set_icon_name(APP_ID)
         self.set_default_size(480, 560)
         self.set_resizable(True)
         self.add_css_class("utter-window")
@@ -173,20 +175,23 @@ class UtterWindow(Adw.ApplicationWindow):
         self._transcript_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self._transcript_stack.set_transition_duration(120)
 
-        # Empty idle hint
-        empty_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        # Empty idle hint with custom UTTER soundwave-"U" hero logo
+        empty_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         empty_box.set_valign(Gtk.Align.CENTER)
         empty_box.set_halign(Gtk.Align.CENTER)
-        mic_icon = Gtk.Image.new_from_icon_name("audio-input-microphone-symbolic")
-        mic_icon.set_pixel_size(32)
-        mic_icon.add_css_class("utter-empty-hint-icon")
+        if LOGO_SVG_PATH.exists():
+            hero_logo: Gtk.Widget = Gtk.Image.new_from_file(str(LOGO_SVG_PATH))
+        else:
+            hero_logo = Gtk.Image.new_from_icon_name(APP_ID)
+        hero_logo.set_pixel_size(56)
+        hero_logo.add_css_class("utter-hero-logo")
         self._empty_hint_label = Gtk.Label(
             label=f"Press {self._controller.settings.shortcut} or click Record to start speaking"
         )
         self._empty_hint_label.set_wrap(True)
         self._empty_hint_label.set_justify(Gtk.Justification.CENTER)
         self._empty_hint_label.add_css_class("utter-empty-hint-title")
-        empty_box.append(mic_icon)
+        empty_box.append(hero_logo)
         empty_box.append(self._empty_hint_label)
         self._transcript_stack.add_named(empty_box, "empty")
 
