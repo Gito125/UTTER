@@ -16,8 +16,8 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 | Phase 1 | Voice Lab (APHELION Benchmark Spike) | `phase-1-voice-lab` | ✅ Complete (merged to `main`) |
 | Phase 2 | Core Loop (v0.1) | `phase-2-core-loop` | ✅ Complete (merged to `main`) |
 | Phase 3 | UI Overhaul, Polish & Accessibility | `phase-3-polish` | ✅ Complete (merged to `main`) |
-| Phase 4 | Workflow & Power Features (v0.2) | `phase-4-workflow` | 🔄 In Progress |
-| Phase 5 | Agent Handoff (v0.3) | `phase-5-agent-handoff` | ⏳ Pending |
+| Phase 4 | Workflow & Power Features (v0.2) | `phase-4-workflow` | ✅ Complete (merged to `main`) |
+| Phase 5 | Agent Handoff (v0.3) | `phase-5-agent-handoff` | 🔄 In Progress |
 | Phase 6+ | Future / Opt-in Cloud & AI Polish | `phase-6-future` | 📋 Backlog |
 
 ---
@@ -120,7 +120,7 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 - [x] Opt-in text-only History store (`src/utter/config/history.json`, never audio) & live History view with instant search + one-click Copy
 - [x] Optional login autostart (`~/.config/autostart/dev.utter.Utter.desktop` launching `utter --background`) + `.desktop` launcher & custom logo
 - [x] Full unit, integration, and live GTK4 UI tests passing (`30 UI + 6 engine = 36/36`), `ruff` & strict `mypy` clean
-- [ ] User live desktop approval before merging `phase-4-workflow` → `main`
+- [x] User live desktop approval & merge `phase-4-workflow` → `main`
 
 ### Exit Criteria
 - Hotkey → recording start ≤ 300 ms when running in background.
