@@ -113,12 +113,14 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 **Goal:** Frictionless everyday productivity from anywhere on the desktop.
 
 ### Deliverables
-- [ ] Global hotkey `Super+Alt+Space` (toggle via GNOME shortcut + hold via GlobalShortcuts portal if supported)
-- [ ] Settings view: mic selector, Toggle/Hold mode, engine/model picker, idle-unload timeout, text-cleanup toggles, vocabulary chip editor, history settings
-- [ ] Modular local text pipeline: filler removal, custom vocabulary/replacements, spoken `"new line"` / `"new paragraph"`, optional spoken punctuation (off by default)
-- [ ] Doubtful-word dotted underline in Review (using engine word confidences)
-- [ ] Opt-in text-only History view with search & one-click copy
-- [ ] Optional autostart at login + `.desktop` file & app icon
+- [x] Global hotkey `Super+Alt+Space` (Toggle via GNOME custom keybinding `utter --toggle`, installed & verified on APHELION; Hold mode via `org.freedesktop.portal.GlobalShortcuts` v2 `Activated`/`Deactivated`)
+- [x] Interactive Settings view: mic selector, Toggle/Hold `Adw.ToggleGroup`, 3-mode Engine picker, idle-unload timeout, one-click Global shortcut Enable button, login autostart toggle, 4 text-cleanup switches, interactive Vocabulary chip add/remove (`term` or `wrong => right`), Privacy history limit & Clear button
+- [x] Modular local text pipeline (`src/utter/text/pipeline.py`): filler removal, custom vocabulary + APHELION phonetic aliases + user `wrong => right` rules, spoken `"new line"` / `"new paragraph"`, optional spoken punctuation (off by default)
+- [x] Doubtful-word amber dotted underline in Review (using engine word confidences `< 0.65`)
+- [x] Opt-in text-only History store (`src/utter/config/history.json`, never audio) & live History view with instant search + one-click Copy
+- [x] Optional login autostart (`~/.config/autostart/dev.utter.Utter.desktop` launching `utter --background`) + `.desktop` launcher & custom logo
+- [x] Full unit, integration, and live GTK4 UI tests passing (`30 UI + 6 engine = 36/36`), `ruff` & strict `mypy` clean
+- [ ] User live desktop approval before merging `phase-4-workflow` → `main`
 
 ### Exit Criteria
 - Hotkey → recording start ≤ 300 ms when running in background.
