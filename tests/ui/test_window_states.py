@@ -1,4 +1,4 @@
-"""GTK4 / libadwaita UI state & widget verification tests."""
+"""GTK4 / libadwaita UI state, navigation, settings, and waveform verification tests."""
 
 from __future__ import annotations
 
@@ -9,7 +9,8 @@ import pytest
 
 from utter.config.settings import UtterSettings
 from utter.core.controller import UtterController
-from utter.core.state import AppState, ErrorInfo
+from utter.core.session import DictationSession
+from utter.core.state import AppState, EngineState, ErrorInfo
 from utter.destinations.base import DeliveryResult
 
 
@@ -65,7 +66,7 @@ class _StubEngine:
         pass
 
 
-def test_window_renders_all_six_states() -> None:
+def _init_gtk_or_skip() -> tuple[Any, Any]:
     if not _has_display():
         pytest.skip("No Wayland/X11 display available")
 
@@ -79,11 +80,16 @@ def test_window_renders_all_six_states() -> None:
     if Gdk.Display.get_default() is None:
         pytest.skip("GTK display socket inaccessible in current environment")
     Adw.init()
+    return Adw, Gtk
+
+
+def test_window_renders_all_six_states_and_subpages() -> None:
+    adw, _gtk = _init_gtk_or_skip()
 
     from utter.ui.window import UtterWindow, load_app_css
 
     load_app_css()
-    app = Adw.Application(application_id="dev.utter.UtterTest")
+    app = adw.Application(application_id="dev.utter.UtterTest")
     app.register(None)
 
     ctrl = UtterController(
@@ -95,17 +101,25 @@ def test_window_renders_all_six_states() -> None:
     )
     win = UtterWindow(application=app, controller=ctrl)
 
-    # 1. IDLE
+    # 1. IDLE (with model status pill and hero logo)
+    ctrl.sm.set_engine_state(EngineState.READY)
     assert win._waveform.mode == "idle"
     assert win._footer_stack.get_visible_child_name() == "idle"
     assert win._transcript_stack.get_visible_child_name() == "empty"
+    assert "loaded" in win._status_right.get_text()
 
-    # 2. RECORDING
+    # 2. RECORDING (60 fps waveform + live partial + blinking caret)
+    ctrl._session = DictationSession()
     ctrl.sm.transition(AppState.RECORDING)
+    ctrl._session.apply_partial("Refactor the audio capture module")
+    win._on_transcript_update(ctrl._session)
     win._waveform.push_level(0.75)
+    win._waveform._on_tick()
     assert win._waveform.mode == "recording"
+    assert win._waveform._displayed[-1] > 0.1
     assert win._footer_stack.get_visible_child_name() == "recording"
     assert win._stop_btn.get_sensitive() is True
+    assert win.get_editor_text() == "Refactor the audio capture module"
 
     # 3. FINALIZING
     ctrl.sm.transition(AppState.FINALIZING)
@@ -138,5 +152,16 @@ def test_window_renders_all_six_states() -> None:
     )
     assert win._error_box.get_visible() is True
     assert win._error_title.get_text() == "Microphone is busy"
+
+    # 7. Settings & History navigation pages push & pop cleanly
+    win._open_settings()
+    assert win._nav_view.get_visible_page().get_title() == "Settings"
+    win._nav_view.pop()
+    assert win._nav_view.get_visible_page() == win._main_page
+
+    win._open_history()
+    assert win._nav_view.get_visible_page().get_title() == "History"
+    win._nav_view.pop()
+    assert win._nav_view.get_visible_page() == win._main_page
 
     win.destroy()

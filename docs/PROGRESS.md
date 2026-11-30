@@ -15,8 +15,8 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 | Phase 0 | Foundation | `phase-0-foundation` | ✅ Complete (merged to `main`) |
 | Phase 1 | Voice Lab (APHELION Benchmark Spike) | `phase-1-voice-lab` | ✅ Complete (merged to `main`) |
 | Phase 2 | Core Loop (v0.1) | `phase-2-core-loop` | ✅ Complete (merged to `main`) |
-| Phase 3 | UI Overhaul, Polish & Accessibility | `phase-3-polish` | 🔄 In Progress |
-| Phase 4 | Workflow & Power Features (v0.2) | `phase-4-workflow` | ⏳ Pending |
+| Phase 3 | UI Overhaul, Polish & Accessibility | `phase-3-polish` | ✅ Complete (merged to `main`) |
+| Phase 4 | Workflow & Power Features (v0.2) | `phase-4-workflow` | 🔄 In Progress |
 | Phase 5 | Agent Handoff (v0.3) | `phase-5-agent-handoff` | ⏳ Pending |
 | Phase 6+ | Future / Opt-in Cloud & AI Polish | `phase-6-future` | 📋 Backlog |
 
@@ -93,12 +93,13 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 **Goal:** Elevate UTTER's GTK4/libadwaita UI to match **and exceed** the 8 "Quiet UTTER" Stitch screens in `docs/design/` — crisp depth, balanced proportions, fluid 60 fps animations, complete Settings/History chrome, and verified screenshots.
 
 ### Deliverables
-- [ ] **Visual Polish & Tonal Depth:** Refined `#1E1E22` → `#2A2A30` → `#34343C` surface stepping with `1 px` `#36363E` hairlines, subtle elevation shadows, styled keycap badges (`Super+Alt+Space`, `Ctrl+Enter`), crisp hover/active transitions (120 ms)
-- [ ] **Layout & Proportions:** `Gtk.CenterBox` footer so `Stop`/`Record` amber pill stays dead-center; exact `480 × 560` vertical rhythm, refined header spacing, comfortable transcript card padding, balanced Review footer
-- [ ] **Live Recording Motion & 60 fps Waveform:** Smooth spring/lerp animation loop on the 48-bar waveform (subtle ambient motion + crisp voice response + 30% frozen fade in Finalizing), genuinely pulsing amber status dot, blinking caret at end of live chunk, subtle finalizing shimmer/pulse
-- [ ] **Complete Settings & History Views:** Styled dark grouped cards matching `utter_settings/code.html` (`Adw.ToggleGroup` `Toggle | Hold`, 3-mode Engine selector with descriptions, Mic picker, Idle unload, Text cleanup switches, `Adw.WrapBox` vocabulary pill chips, Privacy shield row) and `utter_history/code.html` (search entry + styled empty/list card chrome)
-- [ ] **Keyboard & Accessibility:** Full keyboard navigation, focus rings, screen-reader accessible labels across all views and buttons
-- [ ] **Visual Verification:** Capture real APHELION screenshots of Idle, Recording, Finalizing, Review, Error, Settings, and History and review side-by-side against `docs/design/`
+- [x] **Visual Polish & Tonal Depth:** Overrode libadwaita root semantic variables (`--accent-bg-color: #F5A524`, `--window-bg-color: #1E1E22`, `--card-bg-color: #2A2A30`), refined `1 px` `#36363E` hairlines, elevation shadows, styled keycap badges (`Super+Alt+Space`, `Ctrl+Enter`), and secondary `Record again` pill
+- [x] **Layout & Proportions:** `Gtk.CenterBox` recording footer keeping `Stop`/`Record` amber pill dead-center; exact Quiet UTTER vertical rhythm, idle hero card with custom soundwave-"U" logo + tagline + keycap, untruncated Engine combo row
+- [x] **Live Recording Motion & 60 fps Waveform:** 60 fps spring/lerp interpolation (`16 ms` tick) on 48-bar waveform with subtle ambient motion & 30% frozen finalizing silhouette, CSS-keyframe pulsing amber listening dot, live blinking amber caret (`▍`), and subtle finalizing pulse
+- [x] **Complete Settings & History Views:** All 5 Settings groups (`Recording` with `Adw.ToggleGroup` `Toggle | Hold` + Mic + keycap shortcut; `Speech engine` with 3 modes & dynamic subtitle + idle unload; `Text cleanup` 4 amber switches; `My vocabulary` `Adw.WrapBox` mono chips; `Privacy` history switches + `"Audio is never saved"` + Clear button) and styled History search + empty-state card
+- [x] **Keyboard & Accessibility:** Full accessible labels + shortcuts (`Space`, `Ctrl+Enter`, `Esc`, `Ctrl+,`, `Ctrl+H`, `Ctrl+Q`)
+- [x] **Visual Verification:** Captured & visually inspected real APHELION GTK4 PNG snapshots of Idle, Finalizing/Waveform, Review, Error, Settings, and History (catching & fixing ComboRow truncation and footer centering)
+- [x] User live desktop approval & merge `phase-3-polish` → `main`
 
 ### Exit Criteria
 - Real screenshots on APHELION match and elevate the "Quiet UTTER" Stitch screens across all states.

@@ -1,4 +1,4 @@
-"""Quiet UTTER GTK4 + libadwaita pop-up window implementing docs/design/."""
+"""Quiet UTTER GTK4 + libadwaita pop-up window (Phase 3 UI Overhaul)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
-from utter import APP_ID, APP_NAME  # noqa: E402
+from utter import APP_ID, APP_NAME, APP_TAGLINE  # noqa: E402
 from utter.audio.capture import AudioDevice, list_microphones  # noqa: E402
 from utter.config.settings import MODEL_PROFILES  # noqa: E402
 from utter.core.controller import UtterController  # noqa: E402
@@ -22,6 +22,7 @@ from utter.ui.widgets.waveform import WaveformWidget  # noqa: E402
 
 CSS_PATH = Path(__file__).resolve().parent / "style.css"
 LOGO_SVG_PATH = Path(__file__).resolve().parents[3] / "data" / "icons" / f"{APP_ID}.svg"
+_LIVE_CARET = " ▍"
 
 
 def load_app_css() -> None:
@@ -36,6 +37,10 @@ def load_app_css() -> None:
         provider,
         Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
     )
+
+
+def _set_a11y_label(widget: Gtk.Widget, label: str) -> None:
+    widget.update_property([Gtk.AccessibleProperty.LABEL], [label])
 
 
 class UtterWindow(Adw.ApplicationWindow):
@@ -54,8 +59,11 @@ class UtterWindow(Adw.ApplicationWindow):
         self._on_hide = on_hide_requested or self.hide
         self._on_quit = on_quit_requested or application.quit
         self._timer_source_id: int | None = None
+        self._caret_source_id: int | None = None
+        self._caret_visible = True
         self._mic_devices: list[AudioDevice] = []
         self._updating_settings_ui = False
+        self._engine_row: Adw.ComboRow | None = None
 
         self.set_title(APP_NAME)
         self.set_icon_name(APP_ID)
@@ -72,10 +80,12 @@ class UtterWindow(Adw.ApplicationWindow):
         self._main_page = self._build_main_page()
         self._nav_view.add(self._main_page)
 
-        # Keyboard shortcuts: Ctrl+Enter (copy), Esc (cancel/hide), Space (record), Ctrl+Q (quit)
+        # Keyboard shortcuts: Ctrl+Enter, Esc, Space, Ctrl+,, Ctrl+H, Ctrl+Q
         key_ctrl = Gtk.EventControllerKey()
         key_ctrl.connect("key-pressed", self._on_key_pressed)
         self.add_controller(key_ctrl)
+
+        self.connect("destroy", lambda _w: self._cleanup_timers())
 
         # Subscribe to controller state, engine state, audio levels, transcripts, notices
         controller.sm.on_state_change(self._on_state_changed)
@@ -87,8 +97,12 @@ class UtterWindow(Adw.ApplicationWindow):
         self._sync_ui_for_state(controller.state)
         self._sync_engine_label(controller.engine_state)
 
+    def _cleanup_timers(self) -> None:
+        self._stop_timer()
+        self._stop_caret_blink()
+
     # ------------------------------------------------------------------
-    # Main Page Layout (matches docs/design/utter_*/code.html)
+    # Main Page Layout (matches & elevates docs/design/utter_*/code.html)
     # ------------------------------------------------------------------
     def _build_main_page(self) -> Adw.NavigationPage:
         toolbar = Adw.ToolbarView()
@@ -100,7 +114,8 @@ class UtterWindow(Adw.ApplicationWindow):
 
         settings_btn = Gtk.Button(icon_name="emblem-system-symbolic")
         settings_btn.add_css_class("utter-icon-btn")
-        settings_btn.set_tooltip_text("Settings")
+        settings_btn.set_tooltip_text("Settings (Ctrl+,)")
+        _set_a11y_label(settings_btn, "Open Settings")
         settings_btn.connect("clicked", lambda _b: self._open_settings())
         header.pack_start(settings_btn)
 
@@ -110,7 +125,8 @@ class UtterWindow(Adw.ApplicationWindow):
 
         history_btn = Gtk.Button(icon_name="document-open-recent-symbolic")
         history_btn.add_css_class("utter-icon-btn")
-        history_btn.set_tooltip_text("History")
+        history_btn.set_tooltip_text("History (Ctrl+H)")
+        _set_a11y_label(history_btn, "Open History")
         history_btn.connect("clicked", lambda _b: self._open_history())
         header.pack_end(history_btn)
 
@@ -119,7 +135,7 @@ class UtterWindow(Adw.ApplicationWindow):
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         body.set_margin_start(24)
         body.set_margin_end(24)
-        body.set_margin_top(6)
+        body.set_margin_top(8)
         body.set_margin_bottom(22)
 
         # 1. Status row (hidden in Review/Copied/Error where waveform collapses)
@@ -144,14 +160,14 @@ class UtterWindow(Adw.ApplicationWindow):
         status_left.append(self._status_label)
 
         self._status_right = Gtk.Label(label="")
-        self._status_right.add_css_class("utter-mono")
+        self._status_right.add_css_class("utter-model-pill")
         self._status_right.set_halign(Gtk.Align.END)
 
         self._status_row.append(status_left)
         self._status_row.append(self._status_right)
         body.append(self._status_row)
 
-        # 2. 48-bar Waveform (collapses into thin divider in Review)
+        # 2. 60 fps 48-bar Waveform (collapses into thin hairline divider in Review)
         self._waveform = WaveformWidget()
         body.append(self._waveform)
 
@@ -165,7 +181,7 @@ class UtterWindow(Adw.ApplicationWindow):
         self._error_box.set_visible(False)
         body.append(self._error_box)
 
-        # 4. Transcript card (stack: empty hint in Idle vs TextView in Recording/Review)
+        # 4. Transcript card (stack: hero Idle state vs live/editable TextView)
         self._transcript_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self._transcript_card.add_css_class("utter-transcript-card")
         self._transcript_card.set_vexpand(True)
@@ -175,24 +191,37 @@ class UtterWindow(Adw.ApplicationWindow):
         self._transcript_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self._transcript_stack.set_transition_duration(120)
 
-        # Empty idle hint with custom UTTER soundwave-"U" hero logo
-        empty_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        # Empty idle hero with custom UTTER soundwave-"U" logo + styled keycap
+        empty_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         empty_box.set_valign(Gtk.Align.CENTER)
         empty_box.set_halign(Gtk.Align.CENTER)
+
         if LOGO_SVG_PATH.exists():
-            hero_logo: Gtk.Widget = Gtk.Image.new_from_file(str(LOGO_SVG_PATH))
+            hero_logo = Gtk.Image.new_from_file(str(LOGO_SVG_PATH))
         else:
             hero_logo = Gtk.Image.new_from_icon_name(APP_ID)
-        hero_logo.set_pixel_size(56)
+        hero_logo.set_pixel_size(58)
         hero_logo.add_css_class("utter-hero-logo")
-        self._empty_hint_label = Gtk.Label(
-            label=f"Press {self._controller.settings.shortcut} or click Record to start speaking"
-        )
-        self._empty_hint_label.set_wrap(True)
-        self._empty_hint_label.set_justify(Gtk.Justification.CENTER)
-        self._empty_hint_label.add_css_class("utter-empty-hint-title")
+        _set_a11y_label(hero_logo, "UTTER logo")
+
+        tagline_lbl = Gtk.Label(label=APP_TAGLINE)
+        tagline_lbl.add_css_class("utter-hero-tagline")
+
+        hint_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        hint_row.set_halign(Gtk.Align.CENTER)
+        hint_pre = Gtk.Label(label="Press")
+        hint_pre.add_css_class("utter-empty-hint-title")
+        self._idle_keycap = Gtk.Label(label=self._controller.settings.shortcut)
+        self._idle_keycap.add_css_class("utter-keycap")
+        hint_post = Gtk.Label(label="or click Record")
+        hint_post.add_css_class("utter-empty-hint-title")
+        hint_row.append(hint_pre)
+        hint_row.append(self._idle_keycap)
+        hint_row.append(hint_post)
+
         empty_box.append(hero_logo)
-        empty_box.append(self._empty_hint_label)
+        empty_box.append(tagline_lbl)
+        empty_box.append(hint_row)
         self._transcript_stack.add_named(empty_box, "empty")
 
         # Live / Editable text view
@@ -205,6 +234,7 @@ class UtterWindow(Adw.ApplicationWindow):
         self._text_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
         self._text_view.set_editable(False)
         self._text_view.set_cursor_visible(False)
+        _set_a11y_label(self._text_view, "Transcription editor")
 
         self._text_buffer = self._text_view.get_buffer()
         self._tag_committed = self._text_buffer.create_tag(
@@ -214,6 +244,10 @@ class UtterWindow(Adw.ApplicationWindow):
         self._tag_live = self._text_buffer.create_tag(
             "live",
             foreground="#C8C8D0",
+        )
+        self._tag_caret = self._text_buffer.create_tag(
+            "caret",
+            foreground="#F5A524",
         )
         self._text_buffer.connect("changed", self._on_buffer_changed)
 
@@ -242,7 +276,7 @@ class UtterWindow(Adw.ApplicationWindow):
         return Adw.NavigationPage.new(toolbar, APP_NAME)
 
     def _build_error_banner(self) -> Gtk.Box:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         box.add_css_class("utter-error-banner")
 
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
@@ -272,13 +306,13 @@ class UtterWindow(Adw.ApplicationWindow):
         self._error_retry_btn.add_css_class("utter-error-retry")
         self._error_retry_btn.connect("clicked", self._on_error_retry_clicked)
 
-        dismiss_btn = Gtk.Button(label="Dismiss")
-        dismiss_btn.add_css_class("utter-error-secondary")
-        dismiss_btn.connect("clicked", lambda _b: self._controller.dismiss_error())
-
         settings_btn = Gtk.Button(label="Open Settings")
         settings_btn.add_css_class("utter-error-secondary")
         settings_btn.connect("clicked", lambda _b: self._open_settings())
+
+        dismiss_btn = Gtk.Button(label="Dismiss")
+        dismiss_btn.add_css_class("utter-ghost-btn")
+        dismiss_btn.connect("clicked", lambda _b: self._controller.dismiss_error())
 
         actions.append(self._error_retry_btn)
         actions.append(settings_btn)
@@ -288,57 +322,57 @@ class UtterWindow(Adw.ApplicationWindow):
         box.append(actions)
         return box
 
-    def _build_idle_footer(self) -> Gtk.Box:
-        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        box.set_halign(Gtk.Align.CENTER)
-
+    def _build_idle_footer(self) -> Gtk.CenterBox:
+        bar = Gtk.CenterBox()
         self._record_btn = Gtk.Button()
         self._record_btn.add_css_class("utter-primary-pill")
+        _set_a11y_label(self._record_btn, "Start recording")
         inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         inner.append(Gtk.Image.new_from_icon_name("audio-input-microphone-symbolic"))
         inner.append(Gtk.Label(label="Record"))
         self._record_btn.set_child(inner)
         self._record_btn.connect("clicked", lambda _b: self._controller.start_recording())
-        box.append(self._record_btn)
-        return box
+        bar.set_center_widget(self._record_btn)
+        return bar
 
-    def _build_recording_footer(self) -> Gtk.Box:
-        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    def _build_recording_footer(self) -> Gtk.CenterBox:
+        """Uses Gtk.CenterBox so the amber Stop pill stays dead-center."""
+        bar = Gtk.CenterBox()
 
         self._cancel_btn = Gtk.Button(label="Cancel")
         self._cancel_btn.add_css_class("utter-ghost-btn")
+        _set_a11y_label(self._cancel_btn, "Cancel recording")
         self._cancel_btn.connect("clicked", lambda _b: self._controller.cancel())
-
-        spacer_l = Gtk.Box()
-        spacer_l.set_hexpand(True)
+        bar.set_start_widget(self._cancel_btn)
 
         self._stop_btn = Gtk.Button()
         self._stop_btn.add_css_class("utter-primary-pill")
+        _set_a11y_label(self._stop_btn, "Stop recording")
         inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         inner.append(Gtk.Image.new_from_icon_name("media-playback-stop-symbolic"))
         inner.append(Gtk.Label(label="Stop"))
         self._stop_btn.set_child(inner)
         self._stop_btn.connect("clicked", lambda _b: self._controller.stop_recording())
+        bar.set_center_widget(self._stop_btn)
 
-        spacer_r = Gtk.Box()
-        spacer_r.set_hexpand(True)
-
-        mode_name = "Toggle" if self._controller.settings.recording_mode == "toggle" else "Hold"
-        self._mode_chip = Gtk.Label(label=f"{mode_name} · {self._controller.settings.shortcut}")
+        self._mode_chip = Gtk.Label(label=self._format_mode_chip())
         self._mode_chip.add_css_class("utter-mode-chip")
+        self._mode_chip.set_tooltip_text(f"Shortcut: {self._controller.settings.shortcut}")
+        self._mode_chip.set_valign(Gtk.Align.CENTER)
+        bar.set_end_widget(self._mode_chip)
+        return bar
 
-        box.append(self._cancel_btn)
-        box.append(spacer_l)
-        box.append(self._stop_btn)
-        box.append(spacer_r)
-        box.append(self._mode_chip)
-        return box
+    def _format_mode_chip(self) -> str:
+        return (
+            "Toggle mode" if self._controller.settings.recording_mode == "toggle" else "Hold mode"
+        )
 
     def _build_review_footer(self) -> Gtk.Box:
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
 
         discard_btn = Gtk.Button()
         discard_btn.add_css_class("utter-ghost-btn")
+        _set_a11y_label(discard_btn, "Discard transcript")
         d_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         d_inner.append(Gtk.Image.new_from_icon_name("user-trash-symbolic"))
         d_inner.append(Gtk.Label(label="Discard"))
@@ -346,7 +380,8 @@ class UtterWindow(Adw.ApplicationWindow):
         discard_btn.connect("clicked", lambda _b: self._controller.discard())
 
         again_btn = Gtk.Button()
-        again_btn.add_css_class("utter-ghost-btn")
+        again_btn.add_css_class("utter-secondary-pill")
+        _set_a11y_label(again_btn, "Record again")
         a_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         a_inner.append(Gtk.Image.new_from_icon_name("audio-input-microphone-symbolic"))
         a_inner.append(Gtk.Label(label="Record again"))
@@ -358,6 +393,7 @@ class UtterWindow(Adw.ApplicationWindow):
 
         copy_btn = Gtk.Button()
         copy_btn.add_css_class("utter-primary-pill")
+        _set_a11y_label(copy_btn, "Copy transcript and close")
         c_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         c_inner.append(Gtk.Label(label="Copy & Close"))
         kbd = Gtk.Label(label="Ctrl+Enter")
@@ -373,84 +409,168 @@ class UtterWindow(Adw.ApplicationWindow):
         return box
 
     # ------------------------------------------------------------------
-    # Settings & History Pages (Adw.NavigationView push pages)
+    # Settings Page (complete 5-group Quiet UTTER preferences view)
     # ------------------------------------------------------------------
     def _open_settings(self) -> None:
+        if self._nav_view.get_visible_page() != self._main_page:
+            self._nav_view.pop_to_page(self._main_page)
         page = self._build_settings_page()
         self._nav_view.push(page)
 
     def _build_settings_page(self) -> Adw.NavigationPage:
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
-        header.add_css_class("utter-header")
+        header.add_css_class("utter-sub-header")
         header.set_show_end_title_buttons(False)
+        title_lbl = Gtk.Label(label="Settings")
+        title_lbl.add_css_class("utter-sub-title")
+        header.set_title_widget(title_lbl)
         toolbar.add_top_bar(header)
 
         pref_page = Adw.PreferencesPage()
         self._updating_settings_ui = True
+        cfg = self._controller.settings
 
         # Group 1: Recording
         rec_group = Adw.PreferencesGroup(title="Recording")
         self._mic_devices = list_microphones()
         mic_names = Gtk.StringList.new([d.display_name for d in self._mic_devices])
         mic_row = Adw.ComboRow(title="Microphone", model=mic_names)
-        current_mic = self._controller.settings.microphone
         selected_mic_idx = next(
-            (i for i, d in enumerate(self._mic_devices) if d.node_name == current_mic),
+            (i for i, d in enumerate(self._mic_devices) if d.node_name == cfg.microphone),
             0,
         )
         mic_row.set_selected(selected_mic_idx)
         mic_row.connect("notify::selected", self._on_mic_selected)
         rec_group.add(mic_row)
 
-        shortcut_row = Adw.ActionRow(
-            title="Global shortcut",
-            subtitle=self._controller.settings.shortcut,
+        mode_row = Adw.ActionRow(
+            title="Mode",
+            subtitle="Toggle press-to-start/stop or press-and-hold",
         )
+        mode_group = Adw.ToggleGroup()
+        mode_group.add(Adw.Toggle(name="toggle", label="Toggle"))
+        mode_group.add(Adw.Toggle(name="hold", label="Hold"))
+        mode_group.set_active_name(cfg.recording_mode)
+        mode_group.set_valign(Gtk.Align.CENTER)
+        mode_group.connect("notify::active-name", self._on_mode_changed)
+        mode_row.add_suffix(mode_group)
+        rec_group.add(mode_row)
+
+        shortcut_row = Adw.ActionRow(title="Global shortcut")
+        shortcut_chip = Gtk.Label(label=cfg.shortcut)
+        shortcut_chip.add_css_class("utter-keycap")
+        shortcut_chip.set_valign(Gtk.Align.CENTER)
+        shortcut_row.add_suffix(shortcut_chip)
         rec_group.add(shortcut_row)
         pref_page.add(rec_group)
 
-        # Group 2: Speech Engine (our 3 benchmark-selected modes!)
+        # Group 2: Speech engine (our 3 benchmark-selected modes)
         eng_group = Adw.PreferencesGroup(title="Speech engine")
         model_labels = Gtk.StringList.new([p.label for p in MODEL_PROFILES])
-        engine_row = Adw.ComboRow(title="Model mode", model=model_labels)
-        cur_profile = self._controller.settings.active_profile.key
+        engine_row = Adw.ComboRow(
+            title="Engine",
+            subtitle=cfg.active_profile.description,
+            model=model_labels,
+        )
         selected_model_idx = next(
-            (i for i, p in enumerate(MODEL_PROFILES) if p.key == cur_profile),
+            (i for i, p in enumerate(MODEL_PROFILES) if p.key == cfg.active_profile.key),
             0,
         )
         engine_row.set_selected(selected_model_idx)
         engine_row.connect("notify::selected", self._on_model_selected)
+        self._engine_row = engine_row
         eng_group.add(engine_row)
 
         unload_row = Adw.SpinRow.new_with_range(0, 60, 1)
         unload_row.set_title("Unload model after idle (min)")
-        unload_row.set_subtitle("0 keeps the model loaded; frees 100% of engine RAM when idle")
-        unload_row.set_value(float(self._controller.settings.idle_unload_minutes))
+        unload_row.set_subtitle("0 keeps the model loaded; frees 100% of worker RAM when idle")
+        unload_row.set_value(float(cfg.idle_unload_minutes))
         unload_row.connect("notify::value", self._on_unload_changed)
         eng_group.add(unload_row)
         pref_page.add(eng_group)
 
-        # Group 3: Privacy
-        priv_group = Adw.PreferencesGroup(
-            title="Privacy",
-            description=(
-                "Local-first by default. Microphone audio is kept in RAM only "
-                "and never saved to disk."
-            ),
+        # Group 3: Text cleanup (modular local pipeline toggles)
+        cleanup_group = Adw.PreferencesGroup(
+            title="Text cleanup",
+            description="Local, deterministic post-processing steps (wired in Phase 4).",
         )
-        hist_row = Adw.SwitchRow(
-            title="Keep text history",
-            subtitle="Full history view arrives in Phase 4 (v0.2)",
+        cleanup_group.add(
+            self._make_switch_row("Remove filler words", cfg.remove_fillers, "remove_fillers")
         )
-        hist_row.set_active(self._controller.settings.keep_history)
-        hist_row.set_sensitive(False)
-        priv_group.add(hist_row)
+        cleanup_group.add(
+            self._make_switch_row("Apply my vocabulary", cfg.apply_vocabulary, "apply_vocabulary")
+        )
+        cleanup_group.add(
+            self._make_switch_row(
+                'Spoken commands "new line"', cfg.spoken_commands, "spoken_commands"
+            )
+        )
+        cleanup_group.add(
+            self._make_switch_row(
+                "Spoken punctuation", cfg.spoken_punctuation, "spoken_punctuation"
+            )
+        )
+        pref_page.add(cleanup_group)
+
+        # Group 4: My vocabulary (pill chips inside Adw.WrapBox)
+        vocab_group = Adw.PreferencesGroup(title="My vocabulary")
+        vocab_row = Adw.PreferencesRow()
+        vocab_row.set_activatable(False)
+        wrap_box = Adw.WrapBox()
+        wrap_box.set_child_spacing(6)
+        wrap_box.set_line_spacing(6)
+        wrap_box.set_margin_top(12)
+        wrap_box.set_margin_bottom(12)
+        wrap_box.set_margin_start(14)
+        wrap_box.set_margin_end(14)
+        for term in cfg.vocabulary:
+            chip = Gtk.Label(label=term)
+            chip.add_css_class("utter-vocab-chip")
+            wrap_box.append(chip)
+        vocab_row.set_child(wrap_box)
+        vocab_group.add(vocab_row)
+        pref_page.add(vocab_group)
+
+        # Group 5: Privacy (ADR 0010)
+        priv_group = Adw.PreferencesGroup(title="Privacy")
+        priv_group.add(self._make_switch_row("Keep text history", cfg.keep_history, "keep_history"))
+
+        hist_limit_row = Adw.SpinRow.new_with_range(5, 100, 5)
+        hist_limit_row.set_title("Keep last")
+        hist_limit_row.set_subtitle("Text transcripts only — never microphone audio")
+        hist_limit_row.set_value(float(cfg.history_limit))
+        hist_limit_row.connect("notify::value", self._on_history_limit_changed)
+        priv_group.add(hist_limit_row)
+
+        shield_row = Adw.ActionRow(title="Audio is never saved")
+        shield_row.set_subtitle("Microphone audio stays in RAM only and is wiped after processing")
+        clear_btn = Gtk.Button(label="Clear history")
+        clear_btn.add_css_class("utter-danger-pill")
+        clear_btn.set_valign(Gtk.Align.CENTER)
+        clear_btn.connect("clicked", lambda _b: self.show_toast("History is already empty"))
+        shield_row.add_suffix(clear_btn)
+        priv_group.add(shield_row)
         pref_page.add(priv_group)
 
         self._updating_settings_ui = False
         toolbar.set_content(pref_page)
         return Adw.NavigationPage.new(toolbar, "Settings")
+
+    def _make_switch_row(self, title: str, active: bool, attr_name: str) -> Adw.SwitchRow:
+        row = Adw.SwitchRow(title=title)
+        row.set_active(active)
+        row.connect(
+            "notify::active",
+            lambda r, _p, attr=attr_name: self._on_bool_setting_changed(attr, r.get_active()),
+        )
+        return row
+
+    def _on_bool_setting_changed(self, attr_name: str, value: bool) -> None:
+        if self._updating_settings_ui:
+            return
+        setattr(self._controller.settings, attr_name, bool(value))
+        self._controller.update_settings(reload_model_if_changed=False)
 
     def _on_mic_selected(self, row: Adw.ComboRow, _pspec: Any) -> None:
         if self._updating_settings_ui:
@@ -460,12 +580,24 @@ class UtterWindow(Adw.ApplicationWindow):
             self._controller.settings.microphone = self._mic_devices[idx].node_name
             self._controller.update_settings(reload_model_if_changed=False)
 
+    def _on_mode_changed(self, group: Adw.ToggleGroup, _pspec: Any) -> None:
+        if self._updating_settings_ui:
+            return
+        name = group.get_active_name()
+        if name in ("toggle", "hold"):
+            self._controller.settings.recording_mode = str(name)
+            self._mode_chip.set_text(self._format_mode_chip())
+            self._controller.update_settings(reload_model_if_changed=False)
+
     def _on_model_selected(self, row: Adw.ComboRow, _pspec: Any) -> None:
         if self._updating_settings_ui:
             return
         idx = int(row.get_selected())
         if 0 <= idx < len(MODEL_PROFILES):
-            self._controller.settings.model_profile = MODEL_PROFILES[idx].key
+            prof = MODEL_PROFILES[idx]
+            self._controller.settings.model_profile = prof.key
+            if self._engine_row is not None:
+                self._engine_row.set_subtitle(prof.description)
             self._controller.update_settings(reload_model_if_changed=True)
             self._sync_engine_label(self._controller.engine_state)
 
@@ -475,25 +607,85 @@ class UtterWindow(Adw.ApplicationWindow):
         self._controller.settings.idle_unload_minutes = int(row.get_value())
         self._controller.update_settings(reload_model_if_changed=False)
 
+    def _on_history_limit_changed(self, row: Adw.SpinRow, _pspec: Any) -> None:
+        if self._updating_settings_ui:
+            return
+        self._controller.settings.history_limit = int(row.get_value())
+        self._controller.update_settings(reload_model_if_changed=False)
+
+    # ------------------------------------------------------------------
+    # History Page (matches docs/design/utter_history/code.html)
+    # ------------------------------------------------------------------
     def _open_history(self) -> None:
+        if self._nav_view.get_visible_page() != self._main_page:
+            self._nav_view.pop_to_page(self._main_page)
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
-        header.add_css_class("utter-header")
+        header.add_css_class("utter-sub-header")
         header.set_show_end_title_buttons(False)
+        title_lbl = Gtk.Label(label="History")
+        title_lbl.add_css_class("utter-sub-title")
+        header.set_title_widget(title_lbl)
         toolbar.add_top_bar(header)
 
-        status = Adw.StatusPage(
-            icon_name="document-open-recent-symbolic",
-            title="History is off",
-            description=(
-                "Opt-in local text history (last 20 transcripts, never audio) unlocks in Phase 4."
-            ),
-        )
-        toolbar.set_content(status)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        content.set_margin_start(24)
+        content.set_margin_end(24)
+        content.set_margin_top(14)
+        content.set_margin_bottom(24)
+
+        search = Gtk.SearchEntry()
+        search.set_placeholder_text("Search transcripts…")
+        search.add_css_class("utter-search-entry")
+        _set_a11y_label(search, "Search transcripts")
+        content.append(search)
+
+        empty_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        empty_card.add_css_class("utter-history-empty-card")
+        empty_card.set_vexpand(True)
+        empty_card.set_valign(Gtk.Align.FILL)
+
+        center_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        center_box.set_valign(Gtk.Align.CENTER)
+        center_box.set_vexpand(True)
+        center_box.set_halign(Gtk.Align.CENTER)
+
+        badge = Gtk.Box()
+        badge.add_css_class("utter-history-icon-badge")
+        badge.set_halign(Gtk.Align.CENTER)
+        icon = Gtk.Image.new_from_icon_name("document-open-recent-symbolic")
+        icon.set_pixel_size(22)
+        icon.set_halign(Gtk.Align.CENTER)
+        icon.set_valign(Gtk.Align.CENTER)
+        icon.set_hexpand(True)
+        icon.set_vexpand(True)
+        badge.append(icon)
+
+        if self._controller.settings.keep_history:
+            msg = "No saved transcripts yet — Phase 4 connects local history storage."
+        else:
+            msg = "History is off — turn it on in Settings"
+        lbl = Gtk.Label(label=msg)
+        lbl.add_css_class("utter-empty-hint-title")
+        lbl.set_wrap(True)
+        lbl.set_justify(Gtk.Justification.CENTER)
+
+        open_settings_btn = Gtk.Button(label="Open Settings")
+        open_settings_btn.add_css_class("utter-secondary-pill")
+        open_settings_btn.set_halign(Gtk.Align.CENTER)
+        open_settings_btn.connect("clicked", lambda _b: self._open_settings())
+
+        center_box.append(badge)
+        center_box.append(lbl)
+        center_box.append(open_settings_btn)
+        empty_card.append(center_box)
+        content.append(empty_card)
+
+        toolbar.set_content(content)
         self._nav_view.push(Adw.NavigationPage.new(toolbar, "History"))
 
     # ------------------------------------------------------------------
-    # State Synchronization & User Actions
+    # State Synchronization, Live Caret & User Actions
     # ------------------------------------------------------------------
     def _on_state_changed(self, _prev: AppState, current: AppState) -> None:
         self._sync_ui_for_state(current)
@@ -512,19 +704,32 @@ class UtterWindow(Adw.ApplicationWindow):
             EngineState.READY: "loaded",
             EngineState.FAILED: "error",
         }[engine_state]
-        self._status_right.set_text(f"Model: {short_name} · {state_word}")
+        self._status_right.set_text(f"{short_name} · {state_word}")
+
+        self._status_dot.remove_css_class("ready")
+        self._status_dot.remove_css_class("loading")
+        self._status_dot.remove_css_class("recording")
+        if engine_state == EngineState.READY:
+            self._status_dot.add_css_class("ready")
+        elif engine_state == EngineState.LOADING:
+            self._status_dot.add_css_class("loading")
 
     def _sync_ui_for_state(self, state: AppState) -> None:
         self._stop_timer()
+        self._stop_caret_blink()
         self._error_box.set_visible(state == AppState.ERROR)
-        self._transcript_card.remove_css_class("review-active")
+
+        for cls in ("recording-active", "finalizing-active", "review-active"):
+            self._transcript_card.remove_css_class(cls)
+        self._status_label.remove_css_class("finalizing")
 
         if state == AppState.IDLE:
             self._status_row.set_visible(True)
             self._status_dot.set_visible(True)
-            self._status_dot.remove_css_class("recording")
             self._spinner.set_visible(False)
             self._status_label.set_text("Ready")
+            self._status_right.remove_css_class("utter-mono")
+            self._status_right.add_css_class("utter-model-pill")
             self._sync_engine_label(self._controller.engine_state)
 
             self._waveform.set_visible(True)
@@ -541,19 +746,26 @@ class UtterWindow(Adw.ApplicationWindow):
         elif state == AppState.RECORDING:
             self._status_row.set_visible(True)
             self._status_dot.set_visible(True)
+            self._status_dot.remove_css_class("ready")
+            self._status_dot.remove_css_class("loading")
             self._status_dot.add_css_class("recording")
             self._spinner.set_visible(False)
             self._status_label.set_text("Listening…")
+            self._status_right.remove_css_class("utter-model-pill")
+            self._status_right.add_css_class("utter-mono")
             self._status_right.set_text("00:00")
             self._start_timer()
+            self._start_caret_blink()
 
             self._waveform.set_visible(True)
             self._waveform.set_mode("recording")
             self._divider.set_visible(False)
+            self._transcript_card.add_css_class("recording-active")
 
             self._text_view.set_editable(False)
             self._text_view.set_cursor_visible(False)
             self._transcript_stack.set_visible_child_name("text")
+            self._render_live_buffer()
             self._word_count_label.set_visible(False)
             self._stop_btn.set_sensitive(True)
             self._footer_stack.set_visible_child_name("recording")
@@ -563,14 +775,17 @@ class UtterWindow(Adw.ApplicationWindow):
             self._status_dot.set_visible(False)
             self._spinner.set_visible(True)
             self._status_label.set_text("Finishing last sentence…")
+            self._status_label.add_css_class("finalizing")
 
             self._waveform.set_visible(True)
             self._waveform.set_mode("finalizing")
             self._divider.set_visible(False)
+            self._transcript_card.add_css_class("finalizing-active")
 
             self._text_view.set_editable(False)
             self._text_view.set_cursor_visible(False)
             self._transcript_stack.set_visible_child_name("text")
+            self._render_live_buffer(show_caret=False)
             self._word_count_label.set_visible(False)
             self._stop_btn.set_sensitive(False)
             self._footer_stack.set_visible_child_name("recording")
@@ -614,13 +829,19 @@ class UtterWindow(Adw.ApplicationWindow):
             self._footer_stack.set_visible_child_name("idle")
 
     def _on_transcript_update(self, session: DictationSession) -> None:
+        if session.edited_text is not None:
+            self._text_buffer.set_text(session.edited_text)
+        else:
+            self._render_live_buffer(show_caret=self._controller.state == AppState.RECORDING)
+        self._update_word_count()
+
+    def _render_live_buffer(self, *, show_caret: bool = True) -> None:
+        sess = self._controller.session
         buf = self._text_buffer
         buf.set_text("")
-        if session.edited_text is not None:
-            buf.set_text(session.edited_text)
-        else:
-            committed = session.committed_text
-            live = session.live_chunk
+        if sess is not None:
+            committed = sess.committed_text
+            live = sess.live_chunk
             end_iter = buf.get_end_iter()
             if committed:
                 buf.insert_with_tags(end_iter, committed, self._tag_committed)
@@ -628,7 +849,27 @@ class UtterWindow(Adw.ApplicationWindow):
             if live:
                 prefix = " " if committed else ""
                 buf.insert_with_tags(end_iter, f"{prefix}{live}", self._tag_live)
-        self._update_word_count()
+                end_iter = buf.get_end_iter()
+        if show_caret and self._caret_visible:
+            buf.insert_with_tags(buf.get_end_iter(), _LIVE_CARET, self._tag_caret)
+
+    def _start_caret_blink(self) -> None:
+        self._stop_caret_blink()
+        self._caret_visible = True
+        self._caret_source_id = GLib.timeout_add(530, self._on_caret_tick)
+
+    def _stop_caret_blink(self) -> None:
+        if self._caret_source_id is not None:
+            GLib.source_remove(self._caret_source_id)
+            self._caret_source_id = None
+
+    def _on_caret_tick(self) -> bool:
+        if self._controller.state != AppState.RECORDING:
+            self._caret_source_id = None
+            return False
+        self._caret_visible = not self._caret_visible
+        self._render_live_buffer(show_caret=True)
+        return True
 
     def _on_buffer_changed(self, _buf: Gtk.TextBuffer) -> None:
         if self._controller.state == AppState.REVIEW:
@@ -636,7 +877,8 @@ class UtterWindow(Adw.ApplicationWindow):
 
     def get_editor_text(self) -> str:
         start, end = self._text_buffer.get_bounds()
-        return str(self._text_buffer.get_text(start, end, False))
+        raw = str(self._text_buffer.get_text(start, end, False))
+        return raw.removesuffix(_LIVE_CARET)
 
     def _update_word_count(self) -> None:
         text = self.get_editor_text().strip()
@@ -698,6 +940,14 @@ class UtterWindow(Adw.ApplicationWindow):
 
         if ctrl_held and keyval in (Gdk.KEY_q, Gdk.KEY_Q):
             self._on_quit()
+            return True
+
+        if ctrl_held and keyval == Gdk.KEY_comma:
+            self._open_settings()
+            return True
+
+        if ctrl_held and keyval in (Gdk.KEY_h, Gdk.KEY_H):
+            self._open_history()
             return True
 
         if (
