@@ -26,26 +26,26 @@ class ModelProfile:
 MODEL_PROFILES: tuple[ModelProfile, ...] = (
     ModelProfile(
         key="parakeet-default",
-        label="Parakeet 0.6B (Best · Default)",
+        label="Parakeet 0.6B (Best)",
         engine="sherpa-onnx",
         model_id="parakeet-tdt-0.6b-v2-int8",
-        description="Highest accuracy & fastest stop wait (~1.1-1.9 s) on APHELION",
+        description="Best accuracy & ~1.1 s stop wait (default)",
         supports_word_confidence=False,
     ),
     ModelProfile(
         key="whisper-small",
-        label="Whisper Small EN (Confidence & Vocab)",
+        label="Whisper Small EN",
         engine="faster-whisper",
         model_id="small.en",
-        description="Supports word-confidence highlighting & custom vocab prompting",
+        description="Word confidence scores & vocab prompt",
         supports_word_confidence=True,
     ),
     ModelProfile(
         key="whisper-base",
-        label="Whisper Base EN (Ultra-Light · Low RAM)",
+        label="Whisper Base EN",
         engine="faster-whisper",
         model_id="base.en",
-        description="Lowest memory footprint (~430-550 MB) for heavy multitasking",
+        description="Ultra-light ~450 MB RAM fallback",
         supports_word_confidence=True,
     ),
 )
