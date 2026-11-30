@@ -45,13 +45,14 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 **Goal:** Measure real local speech-to-text models on your voice on APHELION and verify Wayland/GNOME capabilities before committing to implementation details.
 
 ### Deliverables
-- [ ] Wayland/GNOME capability checks: `GlobalShortcuts` portal, `PipeWire`/`GStreamer` mic enumeration, `wl-copy` / `Gdk.Clipboard`
-- [ ] Isolated `engine/.venv` (Python 3.12) with `faster-whisper`, `sherpa-onnx`, `onnxruntime`, `jiwer`
-- [ ] Interactive voice sample recorder (`bench/record_samples.py`) + 10-prompt recording guide (`bench/RECORDING_GUIDE.md`)
-- [ ] Automated benchmark harness (`bench/run_benchmark.py`) measuring WER, technical-term accuracy, RTF, peak RSS, CPU load, model load time, disk size, chunked vs whole-file accuracy, and word confidence availability
+- [x] Wayland/GNOME capability checks: `GlobalShortcuts` portal v2 verified, `PipeWire`/`GStreamer` mic enumeration verified (Built-in + BT), `wl-copy` / `wl-paste` verified
+- [x] Isolated `engine/.venv` (Python 3.12) with `faster-whisper`, `sherpa-onnx`, `onnxruntime`, `jiwer`
+- [x] Interactive voice sample recorder (`bench/record_samples.py`) + 10-prompt recording guide (`bench/RECORDING_GUIDE.md`)
+- [x] Automated benchmark harness (`bench/run_benchmark.py`) + engine adapters (`faster-whisper`, `sherpa-onnx`) + Silero VAD chunker (`engine/src/utter_engine/vad.py`) with unit tests passing
 - [ ] User records ~10 real voice samples (3 short, 4 medium, 3 long) with verified ground-truth transcripts
 - [ ] Benchmark run completed and documented in `docs/BENCHMARKS.md`
-- [ ] ADR 0005 finalized with winning engine/model; ADR 0007 finalized with hotkey strategy
+- [ ] ADR 0005 finalized with winning engine/model
+- [x] ADR 0007 finalized with verified GNOME 51 hotkey strategy
 - [ ] Losing models cleaned up to save disk space
 
 ### Exit Criteria

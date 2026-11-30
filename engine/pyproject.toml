@@ -40,3 +40,13 @@ src = ["src"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_ignores = true
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["faster_whisper", "faster_whisper.*", "sherpa_onnx", "sherpa_onnx.*", "soundfile", "jiwer"]
+ignore_missing_imports = true
