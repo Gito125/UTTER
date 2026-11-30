@@ -17,7 +17,7 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 | Phase 2 | Core Loop (v0.1) | `phase-2-core-loop` | ✅ Complete (merged to `main`) |
 | Phase 3 | UI Overhaul, Polish & Accessibility | `phase-3-polish` | ✅ Complete (merged to `main`) |
 | Phase 4 | Workflow & Power Features (v0.2) | `phase-4-workflow` | ✅ Complete (merged to `main`) |
-| Phase 5 | Agent Handoff (v0.3) | `phase-5-agent-handoff` | 🔄 In Progress |
+| Phase 5 | Agent Handoff (v0.3) | `phase-5-agent-handoff` | ✅ Complete (merged to `main`) |
 | Phase 6+ | Future / Opt-in Cloud & AI Polish | `phase-6-future` | 📋 Backlog |
 
 ---
@@ -138,7 +138,7 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 - [x] `TmuxDestination` (`src/utter/destinations/tmux.py`): live pane discovery preferring active coding-agent panes (`agy`, `gemini`, `claude`), safe bracketed paste (`tmux load-buffer` + `tmux paste-buffer -p`), **never presses Enter**
 - [x] Review destination switcher chip + adaptive primary button (`Copy & Close` / `Paste & Close` / `Send to tmux`) + full Settings **Handoff & destination** group (`Destination`, `Auto-Paste shortcut`, live `tmux target pane`, one-click `"Grant / Test"` permission)
 - [x] Full Settings audit & TOML persistence (`[handoff]` section) + unit & live GTK4 UI tests passing
-- [ ] User live desktop approval before merging `phase-5-agent-handoff` → `main`
+- [x] User live desktop approval (Auto-Paste verified live into `agy`) & merge `phase-5-agent-handoff` → `main`
 
 ### Exit Criteria
 - One-keypress confirmed handoff to `agy`; nothing is ever auto-submitted.
