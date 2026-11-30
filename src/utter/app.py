@@ -17,6 +17,7 @@ from utter.audio.capture import GStreamerAudioCapture  # noqa: E402
 from utter.config.settings import default_log_path, load_settings  # noqa: E402
 from utter.core.controller import UtterController  # noqa: E402
 from utter.destinations.clipboard import ClipboardDestination  # noqa: E402
+from utter.system.shortcuts import PortalHoldShortcut  # noqa: E402
 from utter.ui.window import UtterWindow, load_app_css  # noqa: E402
 
 
@@ -60,6 +61,7 @@ class UtterApplication(Adw.Application):
         )
         self._window: UtterWindow | None = None
         self._controller: UtterController | None = None
+        self._portal_hold: PortalHoldShortcut | None = None
         self._background_held = False
 
         self.add_main_option(
@@ -107,6 +109,34 @@ class UtterApplication(Adw.Application):
         # Keep single instance alive in background when window hides (ADR 0006)
         self.hold()
         self._background_held = True
+        self.sync_hold_shortcut()
+
+    def sync_hold_shortcut(self) -> None:
+        """Start or stop the XDG GlobalShortcuts portal session for Hold mode."""
+        if self._controller is None:
+            return
+        if self._controller.settings.recording_mode == "hold":
+            if self._portal_hold is None:
+                self._portal_hold = PortalHoldShortcut(
+                    on_press=self._on_portal_hold_press,
+                    on_release=self._on_portal_hold_release,
+                    shortcut=self._controller.settings.shortcut,
+                )
+            self._portal_hold.start()
+        elif self._portal_hold is not None:
+            self._portal_hold.stop()
+            self._portal_hold = None
+
+    def _on_portal_hold_press(self) -> None:
+        if self._controller is None:
+            return
+        win = self._ensure_window()
+        win.present()
+        self._controller.start_recording()
+
+    def _on_portal_hold_release(self) -> None:
+        if self._controller is not None:
+            self._controller.stop_recording()
 
     def _ensure_window(self) -> UtterWindow:
         if self._window is None:
@@ -116,6 +146,7 @@ class UtterApplication(Adw.Application):
                 controller=self._controller,
                 on_hide_requested=self._hide_window,
                 on_quit_requested=self._quit_cleanly,
+                on_mode_changed=self.sync_hold_shortcut,
             )
             self._window.connect("close-request", self._on_window_close_request)
         return self._window
@@ -129,6 +160,9 @@ class UtterApplication(Adw.Application):
             self._window.set_visible(False)
 
     def _quit_cleanly(self) -> None:
+        if self._portal_hold is not None:
+            self._portal_hold.stop()
+            self._portal_hold = None
         if self._controller is not None:
             self._controller.shutdown()
         if self._background_held:
@@ -137,6 +171,9 @@ class UtterApplication(Adw.Application):
         self.quit()
 
     def do_shutdown(self) -> None:
+        if self._portal_hold is not None:
+            self._portal_hold.stop()
+            self._portal_hold = None
         if self._controller is not None:
             self._controller.shutdown()
         Adw.Application.do_shutdown(self)

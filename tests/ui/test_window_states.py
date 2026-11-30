@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from utter.config.history import HistoryStore
 from utter.config.settings import UtterSettings
 from utter.core.controller import UtterController
-from utter.core.session import DictationSession
+from utter.core.session import DictationSession, WordConfidence
 from utter.core.state import AppState, EngineState, ErrorInfo
 from utter.destinations.base import DeliveryResult
 
@@ -83,7 +85,7 @@ def _init_gtk_or_skip() -> tuple[Any, Any]:
     return Adw, Gtk
 
 
-def test_window_renders_all_six_states_and_subpages() -> None:
+def test_window_renders_all_six_states_and_subpages(tmp_path: Path) -> None:
     adw, _gtk = _init_gtk_or_skip()
 
     from utter.ui.window import UtterWindow, load_app_css
@@ -92,12 +94,16 @@ def test_window_renders_all_six_states_and_subpages() -> None:
     app = adw.Application(application_id="dev.utter.UtterTest")
     app.register(None)
 
+    history = HistoryStore(tmp_path / "history.json")
+    history.add("Run pytest on the UTTER text cleanup pipeline", limit=20)
+
     ctrl = UtterController(
-        settings=UtterSettings(),
+        settings=UtterSettings(keep_history=True),
         audio=_StubAudio(),
         destination=_StubDest(),
         engine_client=_StubEngine(),  # type: ignore[arg-type]
         save_config_fn=lambda _s: None,
+        history_store=history,
     )
     win = UtterWindow(application=app, controller=ctrl)
 
@@ -127,14 +133,24 @@ def test_window_renders_all_six_states_and_subpages() -> None:
     assert win._spinner.get_visible() is True
     assert win._stop_btn.get_sensitive() is False
 
-    # 4. REVIEW
+    # 4. REVIEW (with doubtful-word underline tag applied)
     ctrl.sm.transition(AppState.REVIEW)
-    win._text_buffer.set_text("Refactor the audio capture module.")
+    assert ctrl._session is not None
+    ctrl._session.set_final(
+        "Refactor the pipewiresrc capture module.",
+        words=[
+            WordConfidence(word="Refactor", probability=0.98),
+            WordConfidence(word="pipewiresrc", probability=0.41),
+        ],
+    )
+    win._on_transcript_update(ctrl._session)
     assert win._waveform.get_visible() is False
     assert win._divider.get_visible() is True
     assert win._text_view.get_editable() is True
     assert win._word_count_label.get_text() == "5 words"
     assert win._footer_stack.get_visible_child_name() == "review"
+    doubt_iter = win._text_buffer.get_iter_at_offset(14)
+    assert doubt_iter.has_tag(win._tag_doubtful)
 
     # 5. COPIED
     ctrl.sm.transition(AppState.COPIED)
@@ -153,9 +169,15 @@ def test_window_renders_all_six_states_and_subpages() -> None:
     assert win._error_box.get_visible() is True
     assert win._error_title.get_text() == "Microphone is busy"
 
-    # 7. Settings & History navigation pages push & pop cleanly
+    # 7. Settings (interactive Vocabulary add/remove) & live History page push/pop
     win._open_settings()
     assert win._nav_view.get_visible_page().get_title() == "Settings"
+    assert win._vocab_entry is not None
+    win._vocab_entry.set_text("atta => UTTER")
+    win._on_add_vocab_clicked()
+    assert "atta => UTTER" in ctrl.settings.vocabulary
+    win._on_remove_vocab_term("atta => UTTER")
+    assert "atta => UTTER" not in ctrl.settings.vocabulary
     win._nav_view.pop()
     assert win._nav_view.get_visible_page() == win._main_page
 

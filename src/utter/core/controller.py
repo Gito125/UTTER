@@ -8,11 +8,13 @@ from collections.abc import Callable
 from typing import Any
 
 from utter.audio.capture import AudioCaptureProtocol, compute_pcm_rms_dbfs
+from utter.config.history import HistoryEntry, HistoryStore
 from utter.config.settings import UtterSettings, save_settings
 from utter.core.session import DictationSession, WordConfidence
 from utter.core.state import AppState, EngineState, ErrorInfo, StateMachine
 from utter.destinations.base import DeliveryResult, DestinationAdapter
 from utter.engine_client.client import EngineClient
+from utter.text.pipeline import CleanupOptions, clean_transcript
 
 logger = logging.getLogger("utter.controller")
 
@@ -37,9 +39,11 @@ class UtterController:
         engine_command: list[str] | None = None,
         dispatch: Callable[[Callable[[], None]], None] | None = None,
         save_config_fn: Callable[[UtterSettings], Any] | None = None,
+        history_store: HistoryStore | None = None,
     ) -> None:
         self.settings = settings
         self.sm = StateMachine()
+        self.history = history_store or HistoryStore()
         self._audio = audio
         self._destination = destination
         self._dispatch = dispatch or (lambda fn: fn())
@@ -284,8 +288,11 @@ class UtterController:
             if text_override is not None
             else (self._session.display_text if self._session else "")
         )
-        result = self._destination.deliver(text.strip())
+        cleaned = text.strip()
+        result = self._destination.deliver(cleaned)
         if result.ok:
+            if self.settings.keep_history and cleaned:
+                self.history.add(cleaned, limit=self.settings.history_limit)
             if self._session is not None:
                 self._session.clear_audio()
             if self.sm.can_transition(AppState.COPIED):
@@ -302,6 +309,25 @@ class UtterController:
                 )
             )
         return result
+
+    def copy_text(self, text: str) -> DeliveryResult:
+        """Copy an arbitrary saved history transcript without changing app state."""
+        return self._destination.deliver(text.strip())
+
+    def search_history(self, query: str = "") -> list[HistoryEntry]:
+        return self.history.search(query)
+
+    def clear_history(self) -> None:
+        self.history.clear()
+
+    def cleanup_options(self) -> CleanupOptions:
+        return CleanupOptions(
+            remove_fillers=self.settings.remove_fillers,
+            apply_vocabulary=self.settings.apply_vocabulary,
+            spoken_commands=self.settings.spoken_commands,
+            spoken_punctuation=self.settings.spoken_punctuation,
+            vocabulary=tuple(self.settings.vocabulary),
+        )
 
     def discard(self) -> None:
         """Discard the reviewed transcript and return to IDLE."""
@@ -374,7 +400,9 @@ class UtterController:
         elif mtype == "partial":
             sess = self._session
             if sess is not None and msg.get("session_id") == sess.session_id:
-                sess.apply_partial(str(msg.get("text", "")))
+                raw_partial = str(msg.get("text", ""))
+                cleaned_partial = clean_transcript(raw_partial, self.cleanup_options())
+                sess.apply_partial(cleaned_partial or raw_partial)
                 self._emit_transcript()
         elif mtype == "final":
             sess = self._session
@@ -391,7 +419,10 @@ class UtterController:
                     for w in raw_words
                     if isinstance(w, dict)
                 ]
-                final_text = str(msg.get("text", "")).strip()
+                raw_final = str(msg.get("text", "")).strip()
+                final_text = (
+                    clean_transcript(raw_final, self.cleanup_options()) if raw_final else ""
+                )
                 if not final_text:
                     sess.clear_audio()
                     self._session = None

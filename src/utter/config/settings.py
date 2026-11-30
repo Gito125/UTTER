@@ -86,6 +86,7 @@ class UtterSettings:
     microphone: str = ""  # empty = System Default
     recording_mode: str = "toggle"  # "toggle" | "hold"
     shortcut: str = "Super+Alt+Space"
+    autostart_at_login: bool = False
 
     # Speech Engine
     model_profile: str = DEFAULT_PROFILE_KEY
@@ -128,6 +129,7 @@ class UtterSettings:
                 "microphone": self.microphone,
                 "mode": self.recording_mode,
                 "shortcut": self.shortcut,
+                "autostart_at_login": self.autostart_at_login,
             },
             "engine": {
                 "profile": self.model_profile,
@@ -173,6 +175,7 @@ class UtterSettings:
             microphone=str(rec.get("microphone", defaults.microphone)),
             recording_mode=mode,
             shortcut=str(rec.get("shortcut", defaults.shortcut)),
+            autostart_at_login=bool(rec.get("autostart_at_login", defaults.autostart_at_login)),
             model_profile=profile_key,
             idle_unload_minutes=max(
                 0, int(eng.get("idle_unload_minutes", defaults.idle_unload_minutes))

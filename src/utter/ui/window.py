@@ -10,14 +10,21 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
+gi.require_version("Pango", "1.0")
+from gi.repository import Adw, Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from utter import APP_ID, APP_NAME, APP_TAGLINE  # noqa: E402
 from utter.audio.capture import AudioDevice, list_microphones  # noqa: E402
+from utter.config.history import HistoryEntry, format_relative_time  # noqa: E402
 from utter.config.settings import MODEL_PROFILES  # noqa: E402
 from utter.core.controller import UtterController  # noqa: E402
 from utter.core.session import DictationSession  # noqa: E402
 from utter.core.state import AppState, EngineState, ErrorInfo  # noqa: E402
+from utter.system.autostart import is_autostart_enabled, set_autostart  # noqa: E402
+from utter.system.shortcuts import (  # noqa: E402
+    install_gnome_shortcut,
+    is_gnome_shortcut_installed,
+)
 from utter.ui.widgets.waveform import WaveformWidget  # noqa: E402
 
 CSS_PATH = Path(__file__).resolve().parent / "style.css"
@@ -53,17 +60,22 @@ class UtterWindow(Adw.ApplicationWindow):
         controller: UtterController,
         on_hide_requested: Callable[[], None] | None = None,
         on_quit_requested: Callable[[], None] | None = None,
+        on_mode_changed: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(application=application)
         self._controller = controller
         self._on_hide = on_hide_requested or self.hide
         self._on_quit = on_quit_requested or application.quit
+        self._on_mode_changed_cb = on_mode_changed
         self._timer_source_id: int | None = None
         self._caret_source_id: int | None = None
         self._caret_visible = True
         self._mic_devices: list[AudioDevice] = []
         self._updating_settings_ui = False
         self._engine_row: Adw.ComboRow | None = None
+        self._vocab_wrap: Any | None = None
+        self._vocab_entry: Gtk.Entry | None = None
+        self._shortcut_btn: Gtk.Button | None = None
 
         self.set_title(APP_NAME)
         self.set_icon_name(APP_ID)
@@ -248,6 +260,13 @@ class UtterWindow(Adw.ApplicationWindow):
         self._tag_caret = self._text_buffer.create_tag(
             "caret",
             foreground="#F5A524",
+        )
+        amber_rgba = Gdk.RGBA()
+        amber_rgba.parse("#F5A524")
+        self._tag_doubtful = self._text_buffer.create_tag(
+            "doubtful",
+            underline=Pango.Underline.ERROR,
+            underline_rgba=amber_rgba,
         )
         self._text_buffer.connect("changed", self._on_buffer_changed)
 
@@ -457,12 +476,31 @@ class UtterWindow(Adw.ApplicationWindow):
         mode_row.add_suffix(mode_group)
         rec_group.add(mode_row)
 
-        shortcut_row = Adw.ActionRow(title="Global shortcut")
+        shortcut_row = Adw.ActionRow(
+            title="Global shortcut",
+            subtitle="Toggle UTTER from anywhere on GNOME Wayland",
+        )
+        shortcut_suffix = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        shortcut_suffix.set_valign(Gtk.Align.CENTER)
         shortcut_chip = Gtk.Label(label=cfg.shortcut)
         shortcut_chip.add_css_class("utter-keycap")
-        shortcut_chip.set_valign(Gtk.Align.CENTER)
-        shortcut_row.add_suffix(shortcut_chip)
+        installed = is_gnome_shortcut_installed()
+        shortcut_btn = Gtk.Button(label="Enabled ✓" if installed else "Enable")
+        shortcut_btn.add_css_class("utter-secondary-pill")
+        shortcut_btn.connect("clicked", self._on_install_shortcut_clicked)
+        self._shortcut_btn = shortcut_btn
+        shortcut_suffix.append(shortcut_chip)
+        shortcut_suffix.append(shortcut_btn)
+        shortcut_row.add_suffix(shortcut_suffix)
         rec_group.add(shortcut_row)
+
+        autostart_row = Adw.SwitchRow(
+            title="Start in background at login",
+            subtitle="Keeps UTTER ready for sub-300 ms hotkey activation",
+        )
+        autostart_row.set_active(cfg.autostart_at_login or is_autostart_enabled())
+        autostart_row.connect("notify::active", self._on_autostart_toggled)
+        rec_group.add(autostart_row)
         pref_page.add(rec_group)
 
         # Group 2: Speech engine (our 3 benchmark-selected modes)
@@ -493,7 +531,7 @@ class UtterWindow(Adw.ApplicationWindow):
         # Group 3: Text cleanup (modular local pipeline toggles)
         cleanup_group = Adw.PreferencesGroup(
             title="Text cleanup",
-            description="Local, deterministic post-processing steps (wired in Phase 4).",
+            description="Local, deterministic post-processing applied before Review.",
         )
         cleanup_group.add(
             self._make_switch_row("Remove filler words", cfg.remove_fillers, "remove_fillers")
@@ -513,22 +551,42 @@ class UtterWindow(Adw.ApplicationWindow):
         )
         pref_page.add(cleanup_group)
 
-        # Group 4: My vocabulary (pill chips inside Adw.WrapBox)
-        vocab_group = Adw.PreferencesGroup(title="My vocabulary")
+        # Group 4: My vocabulary (interactive pill chips + inline add bar)
+        vocab_group = Adw.PreferencesGroup(
+            title="My vocabulary",
+            description="Click any chip to remove it. Use 'wrong => right' for custom aliases.",
+        )
         vocab_row = Adw.PreferencesRow()
         vocab_row.set_activatable(False)
+        vocab_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        vocab_col.set_margin_top(12)
+        vocab_col.set_margin_bottom(12)
+        vocab_col.set_margin_start(14)
+        vocab_col.set_margin_end(14)
+
         wrap_box = Adw.WrapBox()
         wrap_box.set_child_spacing(6)
         wrap_box.set_line_spacing(6)
-        wrap_box.set_margin_top(12)
-        wrap_box.set_margin_bottom(12)
-        wrap_box.set_margin_start(14)
-        wrap_box.set_margin_end(14)
-        for term in cfg.vocabulary:
-            chip = Gtk.Label(label=term)
-            chip.add_css_class("utter-vocab-chip")
-            wrap_box.append(chip)
-        vocab_row.set_child(wrap_box)
+        self._vocab_wrap = wrap_box
+        self._rebuild_vocab_chips()
+
+        add_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        vocab_entry = Gtk.Entry()
+        vocab_entry.set_placeholder_text("Add term or wrong => right…")
+        vocab_entry.add_css_class("utter-vocab-entry")
+        vocab_entry.set_hexpand(True)
+        vocab_entry.connect("activate", lambda _e: self._on_add_vocab_clicked())
+        self._vocab_entry = vocab_entry
+
+        add_btn = Gtk.Button(label="Add")
+        add_btn.add_css_class("utter-secondary-pill")
+        add_btn.connect("clicked", lambda _b: self._on_add_vocab_clicked())
+        add_row.append(vocab_entry)
+        add_row.append(add_btn)
+
+        vocab_col.append(wrap_box)
+        vocab_col.append(add_row)
+        vocab_row.set_child(vocab_col)
         vocab_group.add(vocab_row)
         pref_page.add(vocab_group)
 
@@ -548,7 +606,7 @@ class UtterWindow(Adw.ApplicationWindow):
         clear_btn = Gtk.Button(label="Clear history")
         clear_btn.add_css_class("utter-danger-pill")
         clear_btn.set_valign(Gtk.Align.CENTER)
-        clear_btn.connect("clicked", lambda _b: self.show_toast("History is already empty"))
+        clear_btn.connect("clicked", self._on_clear_history_clicked)
         shield_row.add_suffix(clear_btn)
         priv_group.add(shield_row)
         pref_page.add(priv_group)
@@ -556,6 +614,61 @@ class UtterWindow(Adw.ApplicationWindow):
         self._updating_settings_ui = False
         toolbar.set_content(pref_page)
         return Adw.NavigationPage.new(toolbar, "Settings")
+
+    def _rebuild_vocab_chips(self) -> None:
+        wrap = self._vocab_wrap
+        if wrap is None:
+            return
+        child = wrap.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            wrap.remove(child)
+            child = nxt
+        for term in self._controller.settings.vocabulary:
+            btn = Gtk.Button(label=f"{term}  \u00d7")
+            btn.add_css_class("utter-vocab-chip-btn")
+            btn.set_tooltip_text(f"Remove '{term}'")
+            btn.connect("clicked", lambda _b, t=term: self._on_remove_vocab_term(t))
+            wrap.append(btn)
+
+    def _on_add_vocab_clicked(self) -> None:
+        if self._vocab_entry is None:
+            return
+        raw = self._vocab_entry.get_text().strip()
+        if not raw:
+            return
+        if raw not in self._controller.settings.vocabulary:
+            self._controller.settings.vocabulary.append(raw)
+            self._controller.update_settings(reload_model_if_changed=False)
+            self._rebuild_vocab_chips()
+        self._vocab_entry.set_text("")
+
+    def _on_remove_vocab_term(self, term: str) -> None:
+        vocab = self._controller.settings.vocabulary
+        if term in vocab:
+            vocab.remove(term)
+            self._controller.update_settings(reload_model_if_changed=False)
+            self._rebuild_vocab_chips()
+
+    def _on_install_shortcut_clicked(self, _btn: Gtk.Button) -> None:
+        ok, msg = install_gnome_shortcut(self._controller.settings.shortcut)
+        if ok and self._shortcut_btn is not None:
+            self._shortcut_btn.set_label("Enabled ✓")
+        self.show_toast(msg)
+
+    def _on_autostart_toggled(self, row: Adw.SwitchRow, _pspec: Any) -> None:
+        if self._updating_settings_ui:
+            return
+        enabled = bool(row.get_active())
+        self._controller.settings.autostart_at_login = enabled
+        self._controller.update_settings(reload_model_if_changed=False)
+        ok, msg = set_autostart(enabled)
+        if not ok:
+            self.show_toast(msg)
+
+    def _on_clear_history_clicked(self, _btn: Gtk.Button) -> None:
+        self._controller.clear_history()
+        self.show_toast("History cleared")
 
     def _make_switch_row(self, title: str, active: bool, attr_name: str) -> Adw.SwitchRow:
         row = Adw.SwitchRow(title=title)
@@ -588,6 +701,8 @@ class UtterWindow(Adw.ApplicationWindow):
             self._controller.settings.recording_mode = str(name)
             self._mode_chip.set_text(self._format_mode_chip())
             self._controller.update_settings(reload_model_if_changed=False)
+            if self._on_mode_changed_cb is not None:
+                self._on_mode_changed_cb()
 
     def _on_model_selected(self, row: Adw.ComboRow, _pspec: Any) -> None:
         if self._updating_settings_ui:
@@ -614,7 +729,7 @@ class UtterWindow(Adw.ApplicationWindow):
         self._controller.update_settings(reload_model_if_changed=False)
 
     # ------------------------------------------------------------------
-    # History Page (matches docs/design/utter_history/code.html)
+    # History Page (live search + one-click copy, matching utter_history)
     # ------------------------------------------------------------------
     def _open_history(self) -> None:
         if self._nav_view.get_visible_page() != self._main_page:
@@ -640,10 +755,23 @@ class UtterWindow(Adw.ApplicationWindow):
         _set_a11y_label(search, "Search transcripts")
         content.append(search)
 
+        body_stack = Gtk.Stack()
+        body_stack.set_vexpand(True)
+
+        # List view inside scroller
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_vexpand(True)
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        listbox = Gtk.ListBox()
+        listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+        listbox.add_css_class("utter-history-list")
+        scroller.set_child(listbox)
+        body_stack.add_named(scroller, "list")
+
+        # Empty state card
         empty_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         empty_card.add_css_class("utter-history-empty-card")
         empty_card.set_vexpand(True)
-        empty_card.set_valign(Gtk.Align.FILL)
 
         center_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         center_box.set_valign(Gtk.Align.CENTER)
@@ -661,14 +789,10 @@ class UtterWindow(Adw.ApplicationWindow):
         icon.set_vexpand(True)
         badge.append(icon)
 
-        if self._controller.settings.keep_history:
-            msg = "No saved transcripts yet — Phase 4 connects local history storage."
-        else:
-            msg = "History is off — turn it on in Settings"
-        lbl = Gtk.Label(label=msg)
-        lbl.add_css_class("utter-empty-hint-title")
-        lbl.set_wrap(True)
-        lbl.set_justify(Gtk.Justification.CENTER)
+        empty_lbl = Gtk.Label(label="")
+        empty_lbl.add_css_class("utter-empty-hint-title")
+        empty_lbl.set_wrap(True)
+        empty_lbl.set_justify(Gtk.Justification.CENTER)
 
         open_settings_btn = Gtk.Button(label="Open Settings")
         open_settings_btn.add_css_class("utter-secondary-pill")
@@ -676,13 +800,79 @@ class UtterWindow(Adw.ApplicationWindow):
         open_settings_btn.connect("clicked", lambda _b: self._open_settings())
 
         center_box.append(badge)
-        center_box.append(lbl)
+        center_box.append(empty_lbl)
         center_box.append(open_settings_btn)
         empty_card.append(center_box)
-        content.append(empty_card)
+        body_stack.add_named(empty_card, "empty")
 
+        def populate(query: str = "") -> None:
+            child = listbox.get_first_child()
+            while child is not None:
+                nxt = child.get_next_sibling()
+                listbox.remove(child)
+                child = nxt
+
+            entries: list[HistoryEntry] = (
+                self._controller.search_history(query)
+                if self._controller.settings.keep_history
+                else []
+            )
+            if not entries:
+                if not self._controller.settings.keep_history:
+                    empty_lbl.set_text("History is off — turn it on in Settings")
+                    open_settings_btn.set_visible(True)
+                elif query.strip():
+                    empty_lbl.set_text(f'No transcripts matching "{query.strip()}"')
+                    open_settings_btn.set_visible(False)
+                else:
+                    empty_lbl.set_text("No saved transcripts yet — copy a dictation to save it")
+                    open_settings_btn.set_visible(False)
+                body_stack.set_visible_child_name("empty")
+                return
+
+            for entry in entries:
+                row_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+                text_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+                text_col.set_hexpand(True)
+
+                preview_lbl = Gtk.Label(label=entry.preview)
+                preview_lbl.add_css_class("utter-history-preview")
+                preview_lbl.set_halign(Gtk.Align.START)
+                preview_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+                preview_lbl.set_max_width_chars(40)
+
+                rel = format_relative_time(entry.created_at)
+                noun = "word" if entry.word_count == 1 else "words"
+                meta_lbl = Gtk.Label(label=f"{rel}  ·  {entry.word_count} {noun}")
+                meta_lbl.add_css_class("utter-history-meta")
+                meta_lbl.set_halign(Gtk.Align.START)
+
+                text_col.append(preview_lbl)
+                text_col.append(meta_lbl)
+
+                copy_btn = Gtk.Button(icon_name="edit-copy-symbolic")
+                copy_btn.add_css_class("utter-icon-btn")
+                copy_btn.set_tooltip_text("Copy transcript")
+                _set_a11y_label(copy_btn, "Copy transcript")
+                copy_btn.set_valign(Gtk.Align.CENTER)
+                copy_btn.connect("clicked", lambda _b, t=entry.text: self._copy_history_entry(t))
+
+                row_box.append(text_col)
+                row_box.append(copy_btn)
+                listbox.append(row_box)
+
+            body_stack.set_visible_child_name("list")
+
+        search.connect("search-changed", lambda s: populate(s.get_text()))
+        populate()
+
+        content.append(body_stack)
         toolbar.set_content(content)
         self._nav_view.push(Adw.NavigationPage.new(toolbar, "History"))
+
+    def _copy_history_entry(self, text: str) -> None:
+        res = self._controller.copy_text(text)
+        self.show_toast(res.message if res.ok else (res.error_detail or res.message))
 
     # ------------------------------------------------------------------
     # State Synchronization, Live Caret & User Actions
@@ -831,9 +1021,29 @@ class UtterWindow(Adw.ApplicationWindow):
     def _on_transcript_update(self, session: DictationSession) -> None:
         if session.edited_text is not None:
             self._text_buffer.set_text(session.edited_text)
+            self._apply_doubtful_word_underlines(session)
         else:
             self._render_live_buffer(show_caret=self._controller.state == AppState.RECORDING)
         self._update_word_count()
+
+    def _apply_doubtful_word_underlines(self, session: DictationSession) -> None:
+        """Underline low-confidence words (< 0.65) in Review when engine provides scores."""
+        text = self.get_editor_text()
+        if not text or not session.words:
+            return
+        lower_text = text.lower()
+        cursor = 0
+        for wc in session.words:
+            token = wc.word.strip()
+            if not token or wc.probability is None or wc.probability >= 0.65:
+                continue
+            pos = lower_text.find(token.lower(), cursor)
+            if pos < 0:
+                continue
+            start_it = self._text_buffer.get_iter_at_offset(pos)
+            end_it = self._text_buffer.get_iter_at_offset(pos + len(token))
+            self._text_buffer.apply_tag(self._tag_doubtful, start_it, end_it)
+            cursor = pos + len(token)
 
     def _render_live_buffer(self, *, show_caret: bool = True) -> None:
         sess = self._controller.session

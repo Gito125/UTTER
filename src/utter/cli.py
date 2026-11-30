@@ -34,14 +34,28 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Start quietly in the background and preload the speech model.",
     )
+    parser.add_argument(
+        "--install-shortcut",
+        action="store_true",
+        help="Register UTTER's global Super+Alt+Space toggle shortcut in GNOME and exit.",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     parser = build_parser()
-    # Handle --version / --help cleanly without initializing GTK
-    parser.parse_args(raw_argv)
+    # Handle --version / --help / --install-shortcut cleanly without initializing GTK
+    args = parser.parse_args(raw_argv)
+
+    if args.install_shortcut:
+        from utter.config.settings import load_settings
+        from utter.system.shortcuts import install_gnome_shortcut
+
+        cfg = load_settings()
+        ok, msg = install_gnome_shortcut(cfg.shortcut)
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
 
     from utter.app import run_gui
 
