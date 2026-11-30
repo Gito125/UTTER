@@ -280,7 +280,7 @@ class AutoPasteDestination:
         clipboard: ClipboardDestination | None = None,
         injector: KeyInjectorProtocol | None = None,
         before_paste: Callable[[], None] | None = None,
-        focus_delay_s: float = 0.18,
+        focus_delay_s: float = 0.35,
     ) -> None:
         self._paste_mode = paste_mode if paste_mode in PASTE_MODE_KEYS else "universal"
         self._clipboard = clipboard or ClipboardDestination(

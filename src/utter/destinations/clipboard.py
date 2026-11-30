@@ -65,10 +65,13 @@ class ClipboardDestination:
         if primary:
             cmd.insert(1, "--primary")
         try:
+            # Must use DEVNULL (not capture_output=True): wl-copy forks a background
+            # clipboard daemon that inherits open stdout/stderr pipes and would block run().
             proc = subprocess.run(
                 cmd,
                 input=text.encode("utf-8"),
-                capture_output=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
                 timeout=3.0,
                 check=False,
             )
@@ -76,7 +79,7 @@ class ClipboardDestination:
             return False, str(exc)
         if proc.returncode == 0:
             return True, ""
-        return False, proc.stderr.decode("utf-8", errors="replace").strip()
+        return False, f"wl-copy exited with status {proc.returncode}"
 
     @staticmethod
     def _copy_via_gdk(text: str) -> tuple[bool, str]:
