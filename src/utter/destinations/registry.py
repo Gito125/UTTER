@@ -34,14 +34,14 @@ DESTINATION_PROFILES: tuple[DestinationProfile, ...] = (
     DestinationProfile(
         key="autopaste",
         short_label="Auto-Paste",
-        label="Auto-Paste (Active Window)",
+        label="Auto-Paste",
         button_label="Paste & Close",
         description="Paste into open agy / terminal / app via GNOME portal (never submits)",
     ),
     DestinationProfile(
         key="tmux",
         short_label="tmux",
-        label="tmux Pane (Bracketed Paste)",
+        label="tmux Pane",
         button_label="Send to tmux",
         description="Inject directly into a running tmux pane without changing focus",
     ),

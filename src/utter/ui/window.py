@@ -554,7 +554,7 @@ class UtterWindow(Adw.ApplicationWindow):
 
         # Group 2: Handoff / Destination (Phase 5 — ADR 0008)
         handoff_group = Adw.PreferencesGroup(
-            title="Handoff & destination",
+            title="Handoff &amp; destination",
             description=(
                 "Deliver confirmed text into agy, any terminal, or clipboard (never auto-submits)."
             ),
@@ -588,7 +588,7 @@ class UtterWindow(Adw.ApplicationWindow):
         handoff_group.add(paste_row)
 
         self._tmux_panes = list_tmux_panes()
-        tmux_labels = ["Auto (active / coding agent pane)"] + [p.label for p in self._tmux_panes]
+        tmux_labels = ["Auto (active pane)"] + [p.label for p in self._tmux_panes]
         tmux_row = Adw.ComboRow(
             title="tmux target pane",
             model=Gtk.StringList.new(tmux_labels),

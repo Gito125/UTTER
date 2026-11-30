@@ -30,7 +30,7 @@ KEY_V = 47
 KEY_INSERT = 110
 
 PASTE_MODES: tuple[tuple[str, str], ...] = (
-    ("universal", "Universal (Shift+Insert — terminals & apps)"),
+    ("universal", "Universal (Shift+Insert)"),
     ("ctrl_shift_v", "Terminal (Ctrl+Shift+V)"),
     ("ctrl_v", "Standard App (Ctrl+V)"),
 )
