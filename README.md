@@ -6,10 +6,11 @@ A lightweight, local-first desktop voice-to-text application that converts spoke
 
 ## Highlights
 
-- **Local-first & private:** runs offline on CPU (tested on APHELION: Fedora Linux, GNOME Wayland, Intel i3-1115G4, 8 GB RAM). Audio is never uploaded or saved to disk.
-- **Fast on long dictations:** voice-activity detection (VAD) splits speech at pauses and transcribes live while you keep talking.
-- **Native GNOME UI:** built with GTK4 + libadwaita dark theme ("Quiet UTTER").
-- **Review-before-handoff:** edit the transcript before copying (`Ctrl+Enter` copies and hides). Pluggable destinations keep UTTER independent of any single coding agent.
+- **Local-first & private:** runs offline on CPU (benchmarked on APHELION: Fedora 45, GNOME 51 Wayland, Intel i3-1115G4, 8 GB RAM). Default **Parakeet 0.6B** (`sherpa-onnx`, ~1.1 s stop wait) with **Whisper Small EN** and **Whisper Base EN** selectable in Settings. Audio is kept in RAM only and never saved to disk.
+- **Live pause chunking:** Silero VAD splits speech at pauses and transcribes progressively while you keep talking.
+- **Native GNOME "Quiet UTTER" UI:** GTK4 + libadwaita dark theme, 60 fps 48-bar waveform, custom soundwave-"U" logo in GNOME Dock & App Grid, `Super+Alt+Space` global hotkey (Toggle & Wayland portal Hold mode).
+- **Local cleanup & opt-in history:** Toggleable filler removal, custom vocabulary + `wrong => right` aliases, spoken `"new line"` / `"new paragraph"`, optional spoken punctuation, and opt-in text-only History with search.
+- **Pluggable agent handoff (never auto-submits):** Edit before sending via **Clipboard** (`wl-copy`), **Auto-Paste** (GNOME `RemoteDesktop` portal directly into your open `agy` / terminal / app), or **tmux Pane** (bracketed paste) — all behind `Ctrl+Enter`.
 
 ## Project Layout
 

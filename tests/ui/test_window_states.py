@@ -152,6 +152,17 @@ def test_window_renders_all_six_states_and_subpages(tmp_path: Path) -> None:
     doubt_iter = win._text_buffer.get_iter_at_offset(14)
     assert doubt_iter.has_tag(win._tag_doubtful)
 
+    # Phase 5: Review destination chip switches destination & primary button label live
+    assert win._copy_btn_label.get_text() == "Copy & Close"
+    win._review_dest_dropdown.set_selected(1)  # Auto-Paste
+    assert ctrl.settings.destination == "autopaste"
+    assert win._copy_btn_label.get_text() == "Paste & Close"
+    win._review_dest_dropdown.set_selected(2)  # tmux
+    assert ctrl.settings.destination == "tmux"
+    assert win._copy_btn_label.get_text() == "Send to tmux"
+    win._review_dest_dropdown.set_selected(0)  # back to Clipboard
+    assert win._copy_btn_label.get_text() == "Copy & Close"
+
     # 5. COPIED
     ctrl.sm.transition(AppState.COPIED)
     assert win._footer_stack.get_visible_child_name() == "review"

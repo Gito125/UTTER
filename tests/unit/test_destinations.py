@@ -1,0 +1,162 @@
+"""Unit tests for Phase 5 pluggable handoff destinations (Auto-Paste, tmux, Clipboard)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+from utter.config.settings import UtterSettings, load_settings, save_settings
+from utter.destinations.autopaste import (
+    KEY_INSERT,
+    KEY_LEFTCTRL,
+    KEY_LEFTSHIFT,
+    KEY_V,
+    AutoPasteDestination,
+    build_key_events,
+    keycode_chord_for_mode,
+)
+from utter.destinations.base import DeliveryResult
+from utter.destinations.registry import DESTINATION_PROFILES, DestinationManager
+from utter.destinations.tmux import TmuxDestination, parse_tmux_panes
+
+KEY_ENTER = 28
+
+
+class _FakeClipboard:
+    def __init__(self) -> None:
+        self.copied: list[str] = []
+
+    @property
+    def name(self) -> str:
+        return "clipboard"
+
+    def deliver(self, text: str) -> DeliveryResult:
+        self.copied.append(text)
+        return DeliveryResult(ok=True, message="Copied")
+
+
+class _FakeInjector:
+    def __init__(self, *, authorized: bool = True) -> None:
+        self.authorized = authorized
+        self.chords: list[tuple[int, ...]] = []
+        self.closed = False
+
+    def ensure_authorized(self) -> tuple[bool, str]:
+        if self.authorized:
+            return True, "Authorized"
+        return False, "User cancelled portal dialog"
+
+    def send_chord(self, chord: tuple[int, ...]) -> tuple[bool, str]:
+        self.chords.append(chord)
+        return True, "Pasted"
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_paste_chords_and_never_presses_enter() -> None:
+    assert keycode_chord_for_mode("universal") == (KEY_LEFTSHIFT, KEY_INSERT)
+    assert keycode_chord_for_mode("ctrl_shift_v") == (KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_V)
+    assert keycode_chord_for_mode("ctrl_v") == (KEY_LEFTCTRL, KEY_V)
+
+    for mode in ("universal", "ctrl_shift_v", "ctrl_v"):
+        events = build_key_events(keycode_chord_for_mode(mode))
+        # Press all in order, release in reverse order; NEVER press Enter (SRS-TXT-06)
+        assert all(kc != KEY_ENTER for kc, _state in events)
+        assert events[0][1] == 1
+        assert events[-1][1] == 0
+
+
+def test_autopaste_copies_hides_and_injects_chord() -> None:
+    clip = _FakeClipboard()
+    inj = _FakeInjector(authorized=True)
+    events: list[str] = []
+
+    dest = AutoPasteDestination(
+        paste_mode="ctrl_shift_v",
+        clipboard=clip,  # type: ignore[arg-type]
+        injector=inj,
+        before_paste=lambda: events.append("hidden"),
+        focus_delay_s=0.0,
+    )
+    res = dest.deliver("Refactor the audio capture module")
+    assert res.ok is True
+    assert "Pasted" in res.message
+    assert clip.copied == ["Refactor the audio capture module"]
+    assert events == ["hidden"]
+    assert inj.chords == [(KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_V)]
+
+
+def test_autopaste_gracefully_falls_back_to_clipboard_when_denied() -> None:
+    clip = _FakeClipboard()
+    inj = _FakeInjector(authorized=False)
+    hidden = []
+
+    dest = AutoPasteDestination(
+        paste_mode="universal",
+        clipboard=clip,  # type: ignore[arg-type]
+        injector=inj,
+        before_paste=lambda: hidden.append(True),
+        focus_delay_s=0.0,
+    )
+    res = dest.deliver("Keep my text safe")
+    assert res.ok is True
+    assert "Copied" in res.message
+    assert clip.copied == ["Keep my text safe"]
+    assert hidden == []
+    assert inj.chords == []
+
+
+def test_tmux_pane_parsing_and_bracketed_paste() -> None:
+    raw = "dev:0.0\tbash\tterminal\ndev:0.1\tagy\tORACLE Voice Bridge\n"
+    panes = parse_tmux_panes(raw)
+    assert len(panes) == 2
+    assert panes[1].target == "dev:0.1"
+    assert panes[1].command == "agy"
+    assert panes[1].label == "dev:0.1 · agy"
+
+    calls: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_kwargs: Any) -> Any:
+        calls.append(cmd)
+        m = MagicMock()
+        m.returncode = 0
+        m.stdout = raw
+        m.stderr = b""
+        return m
+
+    with (
+        patch("utter.destinations.tmux.shutil.which", return_value="/usr/bin/tmux"),
+        patch("utter.destinations.tmux.subprocess.run", side_effect=fake_run),
+    ):
+        dest = TmuxDestination(target_pane="")
+        res = dest.deliver("Line 1\nLine 2")
+        assert res.ok is True
+        assert "dev:0.1" in res.message  # Automatically picked the `agy` pane!
+        assert any("load-buffer" in c for c in calls)
+        paste_cmd = next(c for c in calls if "paste-buffer" in c)
+        assert "-p" in paste_cmd  # Bracketed paste enabled
+        assert "dev:0.1" in paste_cmd
+        assert not any("send-keys" in c for c in calls)  # Never auto-submits Enter
+
+
+def test_destination_registry_and_settings_round_trip(tmp_path: Path) -> None:
+    assert len(DESTINATION_PROFILES) == 3
+    cfg_path = tmp_path / "config.toml"
+    s = UtterSettings(
+        destination="autopaste",
+        paste_shortcut="ctrl_shift_v",
+        tmux_target="dev:0.1",
+    )
+    save_settings(s, cfg_path)
+    loaded = load_settings(cfg_path)
+    assert loaded.destination == "autopaste"
+    assert loaded.paste_shortcut == "ctrl_shift_v"
+    assert loaded.tmux_target == "dev:0.1"
+
+    mgr = DestinationManager()
+    assert mgr.resolve(UtterSettings(destination="clipboard")).name == "clipboard"
+    assert mgr.resolve(UtterSettings(destination="autopaste")).name == "autopaste"
+    assert mgr.resolve(UtterSettings(destination="tmux")).name == "tmux"
+    mgr.close()
