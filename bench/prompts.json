@@ -64,9 +64,9 @@
   },
   {
     "id": "L03",
-    "category": "long_free_speech",
-    "target_seconds": "60-180s",
-    "reference": "(FREE SPEECH: Describe a real coding task or project feature naturally in your own words, with normal pauses — just like you speak to agy. After recording, review and save the exact words you spoke into bench/samples/manifest.json so WER is scored fairly.)",
-    "tech_terms": []
+    "category": "long",
+    "target_seconds": "60-90s",
+    "reference": "Hello, I am Gideon and I want you to audit this whole codebase carefully. Look for every bug, edge case, and architecture flaw across the application, and write a clean markdown report of all the issues found inside a temporary folder called tmp. Make sure the tmp directory is listed in gitignore so those temporary notes are never committed to git. After that, fix the broken unit tests, verify the GTK4 interface stays responsive while transcribing, and summarize every file you changed so I can review the diff before we merge the branch into main.",
+    "tech_terms": ["Gideon", "markdown", "tmp", "gitignore", "git", "GTK4", "diff", "main"]
   }
 ]

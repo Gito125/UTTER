@@ -25,12 +25,8 @@ models/
 .hf_cache/
 
 # Local voice samples & transient audio (privacy: never commit recordings)
-bench/samples/*.wav
-bench/samples/*.flac
-bench/samples/*.ogg
-bench/samples/*.mp3
-bench/samples/*.pcm
-bench/results/*.json
+bench/samples/
+bench/results/
 *.wav
 *.pcm
 

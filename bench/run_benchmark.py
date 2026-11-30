@@ -160,25 +160,35 @@ def run_worker(
 
     prompt = VOCAB_PROMPT if use_vocab_prompt else None
     per_sample: list[SampleMetrics] = []
-    cpu_times_start = proc.cpu_times()
-    wall_start = time.perf_counter()
+    skipped_ids: list[str] = []
+    loaded_clips: list[tuple[dict[str, Any], np.ndarray, int, float]] = []
 
     for entry in manifest.get("samples", []):
         wav_path = samples_dir / entry["wav"]
         if not wav_path.exists():
             continue
         audio, sr = load_audio_f32(wav_path)
-        duration = len(audio) / float(sr)
+        duration = len(audio) / float(sr) if sr > 0 else 0.0
+        if duration < 0.5:
+            skipped_ids.append(f"{entry['id']} ({duration:.2f}s)")
+            continue
+        loaded_clips.append((entry, audio, sr, duration))
+
+    cpu_times_start = proc.cpu_times()
+    wall_start = time.perf_counter()
+
+    # Pass 1: Silero VAD chunked (production UTTER path) — measure clean chunked peak RSS first!
+    chunked_results: list[dict[str, Any]] = []
+    for entry, audio, sr, _duration in loaded_clips:
         reference = entry.get("reference", "")
         tech_terms = entry.get("tech_terms", [])
-
-        # 1. Whole-file pass
-        whole_res = adapter.transcribe(audio, sample_rate=sr, initial_prompt=prompt)
-        whole_wer = score_wer(reference, whole_res.text)
-        w_hits, w_total = score_tech_terms(tech_terms, whole_res.text)
-
-        # 2. Silero VAD chunked pass (simulates live pause-chunking)
-        chunks = split_speech_chunks(audio, sample_rate=sr)
+        chunks = split_speech_chunks(
+            audio,
+            sample_rate=sr,
+            min_silence_ms=800,
+            speech_pad_ms=350,
+            max_speech_s=18.0,
+        )
         chunk_texts: list[str] = []
         chunk_total_s = 0.0
         chunk_last_s = 0.0
@@ -195,26 +205,57 @@ def run_worker(
         chunked_text = " ".join(chunk_texts).strip()
         chunked_wer = score_wer(reference, chunked_text)
         c_hits, c_total = score_tech_terms(tech_terms, chunked_text)
+        chunked_results.append(
+            {
+                "text": chunked_text,
+                "chunks": len(chunks),
+                "total_s": chunk_total_s,
+                "last_s": chunk_last_s,
+                "wer": chunked_wer,
+                "hits": c_hits,
+                "total_terms": c_total,
+            }
+        )
+
+    chunked_peak_rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+
+    # Pass 2: Whole-file pass (clips <= 35s to avoid OOM on 82s Conformer attention)
+    for (entry, audio, sr, duration), ch_info in zip(loaded_clips, chunked_results, strict=True):
+        reference = entry.get("reference", "")
+        tech_terms = entry.get("tech_terms", [])
+        if duration <= 35.0:
+            whole_res = adapter.transcribe(audio, sample_rate=sr, initial_prompt=prompt)
+            whole_text = whole_res.text
+            whole_time_s = whole_res.transcribe_s
+            whole_rtf = whole_res.rtf
+            whole_wer = score_wer(reference, whole_text)
+            w_hits, w_total = score_tech_terms(tech_terms, whole_text)
+        else:
+            whole_text = ""
+            whole_time_s = 0.0
+            whole_rtf = 0.0
+            whole_wer = None
+            w_hits, w_total = 0, 0
 
         per_sample.append(
             SampleMetrics(
                 sample_id=entry["id"],
                 category=entry.get("category", "unknown"),
                 audio_duration_s=round(duration, 2),
-                whole_text=whole_res.text,
-                whole_time_s=round(whole_res.transcribe_s, 3),
-                whole_rtf=round(whole_res.rtf, 3),
+                whole_text=whole_text,
+                whole_time_s=round(whole_time_s, 3),
+                whole_rtf=round(whole_rtf, 3),
                 whole_wer=round(whole_wer, 4) if whole_wer is not None else None,
                 whole_tech_hits=w_hits,
                 whole_tech_total=w_total,
-                chunked_text=chunked_text,
-                chunked_chunks=len(chunks),
-                chunked_total_s=round(chunk_total_s, 3),
-                chunked_last_s=round(chunk_last_s, 3),
-                chunked_rtf=round(chunk_total_s / duration, 3) if duration > 0 else 0.0,
-                chunked_wer=round(chunked_wer, 4) if chunked_wer is not None else None,
-                chunked_tech_hits=c_hits,
-                chunked_tech_total=c_total,
+                chunked_text=ch_info["text"],
+                chunked_chunks=ch_info["chunks"],
+                chunked_total_s=round(ch_info["total_s"], 3),
+                chunked_last_s=round(ch_info["last_s"], 3),
+                chunked_rtf=round(ch_info["total_s"] / duration, 3) if duration > 0 else 0.0,
+                chunked_wer=round(ch_info["wer"], 4) if ch_info["wer"] is not None else None,
+                chunked_tech_hits=ch_info["hits"],
+                chunked_tech_total=ch_info["total_terms"],
             )
         )
 
@@ -232,6 +273,7 @@ def run_worker(
         return round(sum(present) / len(present), 4) if present else None
 
     total_audio_s = sum(s.audio_duration_s for s in per_sample)
+    whole_audio_s = sum(s.audio_duration_s for s in per_sample if s.whole_time_s > 0)
     total_whole_s = sum(s.whole_time_s for s in per_sample)
     total_chunk_s = sum(s.chunked_total_s for s in per_sample)
     max_last_chunk_s = max((s.chunked_last_s for s in per_sample), default=0.0)
@@ -249,11 +291,13 @@ def run_worker(
         "load_s": round(load_s, 2),
         "rss_before_mb": round(rss_before_mb, 1),
         "rss_after_load_mb": round(rss_after_load_mb, 1),
+        "chunked_peak_rss_mb": round(chunked_peak_rss_mb, 1),
         "peak_rss_mb": round(peak_rss_mb, 1),
         "avg_cpu_pct": round(avg_cpu_pct, 1),
         "total_audio_s": round(total_audio_s, 2),
+        "skipped": skipped_ids,
         "whole_avg_wer": avg_opt([s.whole_wer for s in per_sample]),
-        "whole_rtf": round(total_whole_s / total_audio_s, 3) if total_audio_s > 0 else 0.0,
+        "whole_rtf": round(total_whole_s / whole_audio_s, 3) if whole_audio_s > 0 else 0.0,
         "whole_tech_pct": (
             round(100.0 * total_w_hits / total_w_terms, 1) if total_w_terms > 0 else None
         ),
@@ -285,8 +329,8 @@ def render_markdown(results: list[dict[str, Any]], manifest: dict[str, Any]) -> 
         f"Samples: {len(manifest.get('samples', []))}*"
     )
     table_header = (
-        "| Model | Disk | Load | Peak RAM | Whole WER | Chunked WER "
-        "| Tech Recall (Chunked) | Whole RTF | Max Stop Wait | Word Conf |"
+        "| Model | Disk | Load | Chunked Peak RAM | Whole WER (≤35s) | Chunked WER "
+        "| Tech Recall (Chunked) | Chunked RTF | Max Stop Wait | Word Conf |"
     )
     lines: list[str] = [
         "# UTTER — APHELION Speech Engine Benchmarks",
@@ -304,15 +348,16 @@ def render_markdown(results: list[dict[str, Any]], manifest: dict[str, Any]) -> 
         if "error" in r:
             lines.append(f"| `{r['spec']}` | ERROR: {r['error']} | | | | | | | | |")
             continue
+        c_rss = r.get("chunked_peak_rss_mb", r["peak_rss_mb"])
         lines.append(
             f"| `{r['spec']}` "
             f"| {r['disk_mb']:.0f} MB "
             f"| {r['load_s']:.2f} s "
-            f"| {r['peak_rss_mb']:.0f} MB "
+            f"| {c_rss:.0f} MB "
             f"| {fmt_pct(r['whole_avg_wer'], is_ratio=True)} "
             f"| {fmt_pct(r['chunked_avg_wer'], is_ratio=True)} "
             f"| {fmt_pct(r['chunked_tech_pct'])} "
-            f"| {r['whole_rtf']:.2f}x "
+            f"| {r['chunked_rtf']:.2f}x "
             f"| {r['chunked_max_stop_s']:.2f} s "
             f"| {'Yes' if r['supports_word_confidence'] else 'No'} |"
         )
@@ -376,7 +421,12 @@ def main() -> int:
         ]
         if args.no_vocab_prompt:
             cmd.append("--no-vocab-prompt")
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=240)
+        except subprocess.TimeoutExpired:
+            print("  TIMED OUT after 240s", file=sys.stderr)
+            results.append({"spec": spec, "error": "timed out (>240s)"})
+            continue
         if proc.returncode != 0:
             err = (proc.stderr or proc.stdout).strip().splitlines()[-1:] or ["unknown error"]
             print(f"  FAILED: {err[0]}", file=sys.stderr)
@@ -384,8 +434,9 @@ def main() -> int:
             continue
         data = json.loads(proc.stdout.strip().splitlines()[-1])
         print(
-            f"  Done: load={data['load_s']}s peak_rss={data['peak_rss_mb']}MB "
+            f"  Done: load={data['load_s']}s chunked_peak_rss={data['chunked_peak_rss_mb']}MB "
             f"chunked_wer={fmt_pct(data['chunked_avg_wer'], is_ratio=True)} "
+            f"tech={fmt_pct(data['chunked_tech_pct'])} "
             f"max_stop={data['chunked_max_stop_s']}s"
         )
         results.append(data)
