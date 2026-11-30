@@ -1,10 +1,10 @@
-/* UTTER — "Quiet UTTER" GNOME Adwaita Dark Design System (Phase 3 Overhaul)
+/* UTTER — "Quiet UTTER" GNOME Adwaita Dark Design System
  * Canonical spec: docs/design/utter_design_system.md
+ * Uses standard W3C CSS custom properties & color-mix() (GTK 4.16+ / libadwaita 1.6+).
  */
 
-/* Override libadwaita 1.x root semantic variables so switches, focus rings,
- * preference cards, and toggles all inherit Quiet UTTER's charcoal + amber palette. */
 :root {
+  /* libadwaita 1.x semantic overrides */
   --window-bg-color: #1E1E22;
   --window-fg-color: #F2F2F5;
   --view-bg-color: #1E1E22;
@@ -23,23 +23,24 @@
   --accent-color: #F5A524;
   --destructive-bg-color: #E5484D;
   --destructive-fg-color: #FFFFFF;
-}
 
-@define-color utter_surface #1E1E22;
-@define-color utter_surface_deep #17171B;
-@define-color utter_surface_container #2A2A30;
-@define-color utter_surface_high #34343C;
-@define-color utter_outline #36363E;
-@define-color utter_outline_strong #44444F;
-@define-color utter_on_surface #F2F2F5;
-@define-color utter_on_surface_live #C8C8D0;
-@define-color utter_on_surface_variant #9A9AA5;
-@define-color utter_amber #F5A524;
-@define-color utter_amber_hover #FFB957;
-@define-color utter_amber_active #DF8C0E;
-@define-color utter_on_amber #2A1800;
-@define-color utter_error #E5484D;
-@define-color utter_error_surface #3C2529;
+  /* Quiet UTTER design tokens */
+  --utter-surface: #1E1E22;
+  --utter-surface-deep: #17171B;
+  --utter-surface-container: #2A2A30;
+  --utter-surface-high: #34343C;
+  --utter-outline: #36363E;
+  --utter-outline-strong: #44444F;
+  --utter-on-surface: #F2F2F5;
+  --utter-on-surface-live: #C8C8D0;
+  --utter-on-surface-variant: #9A9AA5;
+  --utter-amber: #F5A524;
+  --utter-amber-hover: #FFB957;
+  --utter-amber-active: #DF8C0E;
+  --utter-on-amber: #2A1800;
+  --utter-error: #E5484D;
+  --utter-error-surface: #3C2529;
+}
 
 @keyframes utter-pulse-dot {
   0% {
@@ -67,12 +68,12 @@
 
 /* Main window chrome */
 window.utter-window {
-  background-color: @utter_surface;
-  color: @utter_on_surface;
+  background-color: var(--utter-surface);
+  color: var(--utter-on-surface);
 }
 
 headerbar.utter-header {
-  background-color: @utter_surface;
+  background-color: var(--utter-surface);
   box-shadow: none;
   border-bottom: none;
   min-height: 56px;
@@ -80,9 +81,9 @@ headerbar.utter-header {
 }
 
 headerbar.utter-sub-header {
-  background-color: @utter_surface;
+  background-color: var(--utter-surface);
   box-shadow: none;
-  border-bottom: 1px solid @utter_outline;
+  border-bottom: 1px solid var(--utter-outline);
   min-height: 56px;
   padding: 8px 18px;
 }
@@ -91,14 +92,14 @@ headerbar.utter-sub-header {
   font-size: 15px;
   font-weight: 600;
   letter-spacing: 0.10em;
-  color: @utter_on_surface;
+  color: var(--utter-on-surface);
 }
 
 .utter-sub-title {
   font-size: 15px;
   font-weight: 600;
   letter-spacing: 0.01em;
-  color: @utter_on_surface;
+  color: var(--utter-on-surface);
 }
 
 button.utter-icon-btn {
@@ -106,21 +107,21 @@ button.utter-icon-btn {
   min-height: 36px;
   padding: 0;
   border-radius: 9999px;
-  background-color: @utter_surface_container;
-  color: @utter_on_surface_variant;
-  border: 1px solid @utter_outline;
+  background-color: var(--utter-surface-container);
+  color: var(--utter-on-surface-variant);
+  border: 1px solid var(--utter-outline);
   box-shadow: none;
   transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out;
 }
 
 button.utter-icon-btn:hover {
-  background-color: @utter_surface_high;
-  color: @utter_on_surface;
-  border-color: @utter_outline_strong;
+  background-color: var(--utter-surface-high);
+  color: var(--utter-on-surface);
+  border-color: var(--utter-outline-strong);
 }
 
 button.utter-icon-btn:focus-visible {
-  outline: 2px solid @utter_amber;
+  outline: 2px solid var(--utter-amber);
   outline-offset: 2px;
 }
 
@@ -128,7 +129,7 @@ button.utter-icon-btn:focus-visible {
 .utter-status-label {
   font-size: 13px;
   font-weight: 500;
-  color: @utter_on_surface;
+  color: var(--utter-on-surface);
 }
 
 .utter-status-label.finalizing {
@@ -140,16 +141,16 @@ button.utter-icon-btn:focus-visible {
   font-size: 12.5px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: @utter_on_surface_variant;
+  color: var(--utter-on-surface-variant);
 }
 
 .utter-model-pill {
   font-family: "Adwaita Mono", "JetBrains Mono", monospace;
   font-size: 11.5px;
   font-weight: 500;
-  color: @utter_on_surface_variant;
-  background-color: @utter_surface_container;
-  border: 1px solid @utter_outline;
+  color: var(--utter-on-surface-variant);
+  background-color: var(--utter-surface-container);
+  border: 1px solid var(--utter-outline);
   border-radius: 9999px;
   padding: 3px 10px;
 }
@@ -158,7 +159,7 @@ button.utter-icon-btn:focus-visible {
   min-width: 8px;
   min-height: 8px;
   border-radius: 9999px;
-  background-color: @utter_on_surface_variant;
+  background-color: var(--utter-on-surface-variant);
 }
 
 .utter-status-dot.ready {
@@ -166,42 +167,42 @@ button.utter-icon-btn:focus-visible {
 }
 
 .utter-status-dot.loading {
-  background-color: @utter_amber;
+  background-color: var(--utter-amber);
   animation: utter-pulse-dot 1.2s ease-in-out infinite;
 }
 
 .utter-status-dot.recording {
-  background-color: @utter_amber;
-  box-shadow: 0 0 8px alpha(@utter_amber, 0.55);
+  background-color: var(--utter-amber);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--utter-amber) 55%, transparent);
   animation: utter-pulse-dot 1.5s ease-in-out infinite;
 }
 
 .utter-divider {
   min-height: 1px;
-  background-color: @utter_outline;
+  background-color: var(--utter-outline);
 }
 
 /* Transcription panel card */
 .utter-transcript-card {
-  background-color: @utter_surface_container;
+  background-color: var(--utter-surface-container);
   border-radius: 12px;
-  border: 1px solid @utter_outline;
+  border: 1px solid var(--utter-outline);
   padding: 18px 20px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
   transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
 }
 
 .utter-transcript-card.recording-active {
-  border-color: alpha(@utter_amber, 0.35);
+  border-color: color-mix(in srgb, var(--utter-amber) 35%, transparent);
 }
 
 .utter-transcript-card.finalizing-active {
-  border-color: alpha(@utter_amber, 0.25);
+  border-color: color-mix(in srgb, var(--utter-amber) 25%, transparent);
   animation: utter-finalizing-pulse 1.6s ease-in-out infinite;
 }
 
 .utter-transcript-card.review-active {
-  border: 2px solid @utter_amber;
+  border: 2px solid var(--utter-amber);
   padding: 17px 19px;
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
 }
@@ -209,10 +210,10 @@ button.utter-icon-btn:focus-visible {
 textview.utter-transcript-view,
 textview.utter-transcript-view text {
   background-color: transparent;
-  color: @utter_on_surface;
+  color: var(--utter-on-surface);
   font-size: 16px;
   line-height: 1.55;
-  caret-color: @utter_amber;
+  caret-color: var(--utter-amber);
 }
 
 /* Idle hero state */
@@ -224,48 +225,48 @@ textview.utter-transcript-view text {
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: @utter_on_surface;
+  color: var(--utter-on-surface);
 }
 
 .utter-empty-hint-title {
   font-size: 13.5px;
   font-weight: 400;
-  color: @utter_on_surface_variant;
+  color: var(--utter-on-surface-variant);
 }
 
 .utter-keycap {
   font-family: "Adwaita Mono", "JetBrains Mono", monospace;
   font-size: 12px;
   font-weight: 500;
-  color: @utter_on_surface;
-  background-color: @utter_surface;
-  border: 1px solid @utter_outline_strong;
+  color: var(--utter-on-surface);
+  background-color: var(--utter-surface);
+  border: 1px solid var(--utter-outline-strong);
   border-radius: 6px;
   padding: 3px 9px;
-  box-shadow: 0 1px 0 @utter_surface_deep;
+  box-shadow: 0 1px 0 var(--utter-surface-deep);
 }
 
 /* Primary amber pill button */
 button.utter-primary-pill {
-  background-color: @utter_amber;
-  color: @utter_on_amber;
+  background-color: var(--utter-amber);
+  color: var(--utter-on-amber);
   border-radius: 9999px;
   padding: 10px 22px;
   min-height: 40px;
   font-size: 14px;
   font-weight: 600;
   border: none;
-  box-shadow: 0 2px 10px alpha(@utter_amber, 0.22);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--utter-amber) 22%, transparent);
   transition: background-color 120ms ease-out, box-shadow 120ms ease-out;
 }
 
 button.utter-primary-pill:hover {
-  background-color: @utter_amber_hover;
-  box-shadow: 0 3px 14px alpha(@utter_amber, 0.30);
+  background-color: var(--utter-amber-hover);
+  box-shadow: 0 3px 14px color-mix(in srgb, var(--utter-amber) 30%, transparent);
 }
 
 button.utter-primary-pill:active {
-  background-color: @utter_amber_active;
+  background-color: var(--utter-amber-active);
 }
 
 button.utter-primary-pill:disabled {
@@ -274,7 +275,7 @@ button.utter-primary-pill:disabled {
 }
 
 button.utter-primary-pill:focus-visible {
-  outline: 2px solid @utter_amber_hover;
+  outline: 2px solid var(--utter-amber-hover);
   outline-offset: 2px;
 }
 
@@ -284,15 +285,15 @@ button.utter-primary-pill:focus-visible {
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 6px;
-  background-color: alpha(@utter_on_amber, 0.14);
-  color: @utter_on_amber;
+  background-color: color-mix(in srgb, var(--utter-on-amber) 14%, transparent);
+  color: var(--utter-on-amber);
 }
 
 /* Secondary & ghost action pills */
 button.utter-secondary-pill {
-  background-color: @utter_surface_container;
-  color: @utter_on_surface;
-  border: 1px solid @utter_outline;
+  background-color: var(--utter-surface-container);
+  color: var(--utter-on-surface);
+  border: 1px solid var(--utter-outline);
   border-radius: 9999px;
   padding: 8px 14px;
   min-height: 36px;
@@ -303,13 +304,13 @@ button.utter-secondary-pill {
 }
 
 button.utter-secondary-pill:hover {
-  background-color: @utter_surface_high;
-  border-color: @utter_outline_strong;
+  background-color: var(--utter-surface-high);
+  border-color: var(--utter-outline-strong);
 }
 
 button.utter-ghost-btn {
   background-color: transparent;
-  color: @utter_on_surface_variant;
+  color: var(--utter-on-surface-variant);
   border-radius: 9999px;
   padding: 8px 12px;
   min-height: 36px;
@@ -321,14 +322,14 @@ button.utter-ghost-btn {
 }
 
 button.utter-ghost-btn:hover {
-  background-color: @utter_surface_container;
-  color: @utter_on_surface;
+  background-color: var(--utter-surface-container);
+  color: var(--utter-on-surface);
 }
 
 .utter-mode-chip {
-  background-color: @utter_surface_container;
-  border: 1px solid @utter_outline;
-  color: @utter_on_surface_variant;
+  background-color: var(--utter-surface-container);
+  border: 1px solid var(--utter-outline);
+  color: var(--utter-on-surface-variant);
   border-radius: 9999px;
   padding: 5px 11px;
   font-family: "Adwaita Mono", "JetBrains Mono", monospace;
@@ -340,54 +341,54 @@ button.utter-ghost-btn:hover {
   font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: @utter_on_surface_variant;
+  color: var(--utter-on-surface-variant);
 }
 
 dropdown.utter-dest-dropdown > button {
-  background-color: @utter_surface_container;
-  border: 1px solid @utter_outline;
+  background-color: var(--utter-surface-container);
+  border: 1px solid var(--utter-outline);
   border-radius: 9999px;
   padding: 2px 10px;
   min-height: 26px;
   font-size: 12px;
   font-weight: 500;
-  color: @utter_on_surface_variant;
+  color: var(--utter-on-surface-variant);
   box-shadow: none;
   transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out;
 }
 
 dropdown.utter-dest-dropdown > button:hover {
-  background-color: @utter_surface_high;
-  border-color: @utter_outline_strong;
-  color: @utter_on_surface;
+  background-color: var(--utter-surface-high);
+  border-color: var(--utter-outline-strong);
+  color: var(--utter-on-surface);
 }
 
 /* Error banner card */
 .utter-error-banner {
-  background-color: @utter_error_surface;
-  border: 1px solid alpha(@utter_error, 0.42);
+  background-color: var(--utter-error-surface);
+  border: 1px solid color-mix(in srgb, var(--utter-error) 42%, transparent);
   border-radius: 12px;
   padding: 14px 16px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
 }
 
 .utter-error-icon {
-  color: @utter_error;
+  color: var(--utter-error);
 }
 
 .utter-error-title {
   font-size: 14px;
   font-weight: 600;
-  color: @utter_on_surface;
+  color: var(--utter-on-surface);
 }
 
 .utter-error-detail {
   font-size: 13px;
-  color: @utter_on_surface_variant;
+  color: var(--utter-on-surface-variant);
 }
 
 button.utter-error-retry {
-  background-color: @utter_error;
+  background-color: var(--utter-error);
   color: #FFFFFF;
   border-radius: 9999px;
   padding: 7px 16px;
@@ -401,9 +402,9 @@ button.utter-error-retry:hover {
 }
 
 button.utter-error-secondary {
-  background-color: @utter_surface_high;
-  color: @utter_on_surface;
-  border: 1px solid @utter_outline_strong;
+  background-color: var(--utter-surface-high);
+  color: var(--utter-on-surface);
+  border: 1px solid var(--utter-outline-strong);
   border-radius: 9999px;
   padding: 7px 14px;
   font-size: 13px;
@@ -419,9 +420,9 @@ button.utter-error-secondary:hover {
   font-family: "Adwaita Mono", "JetBrains Mono", monospace;
   font-size: 12px;
   font-weight: 500;
-  color: @utter_on_surface;
-  background-color: @utter_surface;
-  border: 1px solid @utter_outline;
+  color: var(--utter-on-surface);
+  background-color: var(--utter-surface);
+  border: 1px solid var(--utter-outline);
   border-radius: 6px;
   padding: 3px 8px;
 }
@@ -430,9 +431,9 @@ button.utter-vocab-chip-btn {
   font-family: "Adwaita Mono", "JetBrains Mono", monospace;
   font-size: 12px;
   font-weight: 500;
-  color: @utter_on_surface;
-  background-color: @utter_surface;
-  border: 1px solid @utter_outline;
+  color: var(--utter-on-surface);
+  background-color: var(--utter-surface);
+  border: 1px solid var(--utter-outline);
   border-radius: 6px;
   padding: 3px 8px;
   min-height: 26px;
@@ -441,47 +442,47 @@ button.utter-vocab-chip-btn {
 }
 
 button.utter-vocab-chip-btn:hover {
-  border-color: alpha(@utter_error, 0.55);
-  background-color: @utter_error_surface;
+  border-color: color-mix(in srgb, var(--utter-error) 55%, transparent);
+  background-color: var(--utter-error-surface);
 }
 
 entry.utter-vocab-entry {
-  background-color: @utter_surface;
-  border: 1px solid @utter_outline;
+  background-color: var(--utter-surface);
+  border: 1px solid var(--utter-outline);
   border-radius: 8px;
   min-height: 34px;
   padding: 2px 10px;
   font-family: "Adwaita Mono", "JetBrains Mono", monospace;
   font-size: 12.5px;
-  color: @utter_on_surface;
+  color: var(--utter-on-surface);
 }
 
 entry.utter-vocab-entry:focus-within {
-  border-color: @utter_amber;
+  border-color: var(--utter-amber);
 }
 
 .utter-history-preview {
   font-size: 14px;
   font-weight: 400;
-  color: @utter_on_surface;
+  color: var(--utter-on-surface);
 }
 
 .utter-history-meta {
   font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: @utter_on_surface_variant;
+  color: var(--utter-on-surface-variant);
 }
 
 list.utter-history-list {
-  background-color: @utter_surface_container;
-  border: 1px solid @utter_outline;
+  background-color: var(--utter-surface-container);
+  border: 1px solid var(--utter-outline);
   border-radius: 12px;
 }
 
 list.utter-history-list > row {
   padding: 12px 16px;
-  border-bottom: 1px solid @utter_outline;
+  border-bottom: 1px solid var(--utter-outline);
 }
 
 list.utter-history-list > row:last-child {
@@ -489,19 +490,19 @@ list.utter-history-list > row:last-child {
 }
 
 list.utter-history-list > row:hover {
-  background-color: @utter_surface_high;
+  background-color: var(--utter-surface-high);
 }
 
 .utter-privacy-badge {
   font-size: 12px;
   font-weight: 500;
-  color: @utter_on_surface_variant;
+  color: var(--utter-on-surface-variant);
 }
 
 button.utter-danger-pill {
-  background-color: @utter_error_surface;
-  color: @utter_error;
-  border: 1px solid alpha(@utter_error, 0.30);
+  background-color: var(--utter-error-surface);
+  color: var(--utter-error);
+  border: 1px solid color-mix(in srgb, var(--utter-error) 30%, transparent);
   border-radius: 9999px;
   padding: 5px 14px;
   font-size: 12px;
@@ -509,26 +510,26 @@ button.utter-danger-pill {
 }
 
 button.utter-danger-pill:hover {
-  background-color: alpha(@utter_error, 0.25);
+  background-color: color-mix(in srgb, var(--utter-error) 25%, transparent);
 }
 
 entry.utter-search-entry,
 searchentry.utter-search-entry {
-  background-color: @utter_surface_container;
-  border: 1px solid @utter_outline;
+  background-color: var(--utter-surface-container);
+  border: 1px solid var(--utter-outline);
   border-radius: 12px;
   min-height: 40px;
   padding: 4px 12px;
-  color: @utter_on_surface;
+  color: var(--utter-on-surface);
 }
 
 searchentry.utter-search-entry:focus-within {
-  border-color: @utter_amber;
+  border-color: var(--utter-amber);
 }
 
 .utter-history-empty-card {
-  background-color: @utter_surface_container;
-  border: 1px solid @utter_outline;
+  background-color: var(--utter-surface-container);
+  border: 1px solid var(--utter-outline);
   border-radius: 12px;
   padding: 28px 24px;
 }
@@ -537,14 +538,14 @@ searchentry.utter-search-entry:focus-within {
   min-width: 48px;
   min-height: 48px;
   border-radius: 9999px;
-  background-color: @utter_surface_high;
-  color: @utter_on_surface_variant;
+  background-color: var(--utter-surface-high);
+  color: var(--utter-on-surface-variant);
 }
 
 /* Polish libadwaita boxed-list cards inside Settings */
 list.boxed-list {
-  background-color: @utter_surface_container;
-  border: 1px solid @utter_outline;
+  background-color: var(--utter-surface-container);
+  border: 1px solid var(--utter-outline);
   border-radius: 12px;
 }
 
