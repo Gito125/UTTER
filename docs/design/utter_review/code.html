@@ -1,0 +1,136 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>UTTER — Review</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#1E1E22',
+        'on-surface': '#F2F2F5',
+        'surface-container': '#2A2A30',
+        'on-surface-container': '#F2F2F5',
+        'surface-container-high': '#34343C',
+        'on-surface-variant': '#9A9AA5',
+        'on-surface-live': '#C8C8D0',
+        'outline-variant': '#36363E',
+        'amber': '#F5A524',
+        'on-amber': '#2A1800',
+        'amber-hover': '#FFB957',
+        'error': '#E5484D',
+        'error-surface': '#3C2529',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '18px',
+        'xl': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-sm': ['15px', { lineHeight: '20px', letterSpacing: '0.02em', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="min-h-[1024px] bg-surface text-on-surface flex items-center justify-center p-xl antialiased" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <main aria-label="UTTER Speech-to-Text Window" class="w-[480px] h-[560px] rounded-md bg-surface text-on-surface border border-outline-variant shadow-2xl flex flex-col overflow-hidden">
+    <!-- Flat libadwaita Header Bar -->
+    <header class="flex items-center justify-between px-lg pt-md pb-md shrink-0">
+      <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Settings" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container text-on-surface-variant transition-colors duration-state-change ease-state-change hover:bg-surface-container-high hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber">
+        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">settings</span>
+      </button>
+
+      <h1 data-component-id="typography-headline" data-component-type="typography" data-component-variant="headline" data-design-text-token="headline-sm" class="font-headline text-headline-sm text-on-surface tracking-wider select-none">UTTER</h1>
+
+      <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="History" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container text-on-surface-variant transition-colors duration-state-change ease-state-change hover:bg-surface-container-high hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber">
+        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">history</span>
+      </button>
+    </header>
+
+    <!-- Thin Divider (Collapsed Waveform Area) -->
+    <div class="px-xl shrink-0">
+      <div class="h-px w-full bg-outline-variant"></div>
+    </div>
+
+    <!-- Main Utility Body -->
+    <div class="flex-1 flex flex-col gap-md px-xl pt-lg pb-xl min-h-0">
+
+      <!-- Editable Text Panel with Visible Amber Focus Ring -->
+      <div role="textbox" aria-multiline="true" aria-label="Edit transcription" contenteditable="true" tabindex="0" class="flex-1 rounded-md bg-surface-container text-on-surface p-lg overflow-y-auto ring-2 ring-amber focus:outline-none font-body text-body-lg text-pretty shadow-sm">Okay, so I want you to refactor the audio capture module so that it uses GStreamer with <span class="underline decoration-dotted decoration-amber underline-offset-4 cursor-pointer" title="Suggested: pipewiresrc">pipe wire src</span>, and make sure the waveform widget doesn&#39;t block the main loop. Also add a lock-free ring buffer between the capture callback and the GTK main thread so UI updates stay smooth under heavy load.</div>
+
+      <!-- Left-Aligned Word Count -->
+      <div class="flex items-center justify-between shrink-0">
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums">68 words</span>
+      </div>
+
+      <!-- Footer Action Bar -->
+      <footer class="flex items-center justify-between gap-sm shrink-0 pt-xs">
+        <div class="flex items-center gap-xs shrink-0">
+          <button data-component-id="button-tertiary" data-component-type="button" data-component-variant="tertiary" type="button" class="inline-flex items-center justify-center gap-xs px-sm py-sm rounded-full bg-transparent text-on-surface-variant font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-surface-container hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
+            <span data-design-text-token="label-md">Discard</span>
+          </button>
+
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-xs px-md py-sm rounded-full bg-surface-container text-on-surface font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">mic</span>
+            <span data-design-text-token="label-md">Record again</span>
+          </button>
+        </div>
+
+        <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-sm px-lg py-sm rounded-full bg-amber text-on-amber font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-amber-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber shadow-sm shrink-0">
+          <span data-design-text-token="label-lg">Copy &amp; Close</span>
+          <span class="font-mono text-label-sm opacity-75" data-design-text-token="label-sm">Ctrl+Enter</span>
+        </button>
+      </footer>
+
+    </div>
+  </main>
+
+
+
+</body></html>

@@ -1,0 +1,224 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>UTTER — Settings</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#1E1E22',
+        'on-surface': '#F2F2F5',
+        'surface-container': '#2A2A30',
+        'on-surface-container': '#F2F2F5',
+        'surface-container-high': '#34343C',
+        'on-surface-variant': '#9A9AA5',
+        'on-surface-live': '#C8C8D0',
+        'outline-variant': '#36363E',
+        'amber': '#F5A524',
+        'on-amber': '#2A1800',
+        'amber-hover': '#FFB957',
+        'error': '#E5484D',
+        'error-surface': '#3C2529',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '18px',
+        'xl': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-sm': ['15px', { lineHeight: '20px', letterSpacing: '0.02em', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="min-h-[1024px] bg-surface text-on-surface flex items-center justify-center p-xl antialiased" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- libadwaita Preferences Window: 480px x 640px -->
+  <main aria-label="UTTER Preferences Window" class="w-[480px] h-[640px] rounded-md bg-surface text-on-surface border border-outline-variant shadow-2xl flex flex-col overflow-hidden">
+    <!-- Flat libadwaita Header Bar -->
+    <header class="flex items-center justify-between px-lg pt-md pb-md shrink-0 border-b border-outline-variant">
+      <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Back to UTTER" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container text-on-surface-variant transition-colors duration-state-change ease-state-change hover:bg-surface-container-high hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber">
+        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+      </button>
+
+      <h1 data-component-id="typography-headline" data-component-type="typography" data-component-variant="headline" data-design-text-token="headline-sm" class="font-headline text-headline-sm text-on-surface select-none">Settings</h1>
+
+      <div class="w-9 h-9" aria-hidden="true"></div>
+    </header>
+
+    <!-- Scrollable Preferences Groups -->
+    <div class="flex-1 overflow-y-auto px-xl py-lg flex flex-col gap-lg">
+
+      <!-- Group 1: Recording -->
+      <section aria-labelledby="pref-recording" class="flex flex-col gap-sm">
+        <h2 id="pref-recording" data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant px-xs">Recording</h2>
+        <div class="rounded-md bg-surface-container divide-y divide-outline-variant overflow-hidden">
+          <!-- Microphone dropdown -->
+          <div class="flex items-center justify-between gap-md px-lg py-md">
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Microphone</span>
+            <button type="button" class="inline-flex items-center gap-xs px-md py-xs rounded-sm bg-surface-container-high text-on-surface font-label text-label-sm hover:bg-outline-variant transition-colors">
+              <span data-design-text-token="label-sm">Default · Yeti Nano</span>
+              <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">expand_more</span>
+            </button>
+          </div>
+          <!-- Mode segmented control -->
+          <div class="flex items-center justify-between gap-md px-lg py-md">
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Mode</span>
+            <div role="group" aria-label="Recording mode" class="inline-flex p-xs rounded-sm bg-surface gap-xs">
+              <button type="button" class="px-md py-xs rounded-sm bg-surface-container-high text-on-surface font-label text-label-sm">Toggle</button>
+              <button type="button" class="px-md py-xs rounded-sm text-on-surface-variant font-label text-label-sm hover:text-on-surface">Hold</button>
+            </div>
+          </div>
+          <!-- Shortcut row -->
+          <div class="flex items-center justify-between gap-md px-lg py-md">
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Global shortcut</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant bg-surface px-sm py-xs rounded-sm">Super+Alt+Space</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Group 2: Speech engine -->
+      <section aria-labelledby="pref-engine" class="flex flex-col gap-sm">
+        <h2 id="pref-engine" data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant px-xs">Speech engine</h2>
+        <div class="rounded-md bg-surface-container divide-y divide-outline-variant overflow-hidden">
+          <div class="flex items-center justify-between gap-md px-lg py-md">
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Engine</span>
+            <button type="button" class="inline-flex items-center gap-xs px-md py-xs rounded-sm bg-surface-container-high text-on-surface font-label text-label-sm hover:bg-outline-variant transition-colors">
+              <span data-design-text-token="label-sm">Parakeet 0.6B (local)</span>
+              <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">expand_more</span>
+            </button>
+          </div>
+          <div class="flex items-center justify-between gap-md px-lg py-md">
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Unload model after idle</span>
+            <button type="button" class="inline-flex items-center gap-xs px-md py-xs rounded-sm bg-surface-container-high text-on-surface font-label text-label-sm hover:bg-outline-variant transition-colors">
+              <span data-design-text-token="label-sm">10 min</span>
+              <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">expand_more</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Group 3: Text cleanup -->
+      <section aria-labelledby="pref-cleanup" class="flex flex-col gap-sm">
+        <h2 id="pref-cleanup" data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant px-xs">Text cleanup</h2>
+        <div class="rounded-md bg-surface-container divide-y divide-outline-variant overflow-hidden">
+          <label class="flex items-center justify-between gap-md px-lg py-md cursor-pointer">
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Remove filler words</span>
+            <span class="relative inline-flex items-center w-11 h-6 rounded-full bg-amber p-xs justify-end">
+              <span class="w-4 h-4 rounded-full bg-on-amber"></span>
+            </span>
+          </label>
+          <label class="flex items-center justify-between gap-md px-lg py-md cursor-pointer">
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Apply my vocabulary</span>
+            <span class="relative inline-flex items-center w-11 h-6 rounded-full bg-amber p-xs justify-end">
+              <span class="w-4 h-4 rounded-full bg-on-amber"></span>
+            </span>
+          </label>
+          <label class="flex items-center justify-between gap-md px-lg py-md cursor-pointer">
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Spoken commands &#34;new line&#34;</span>
+            <span class="relative inline-flex items-center w-11 h-6 rounded-full bg-amber p-xs justify-end">
+              <span class="w-4 h-4 rounded-full bg-on-amber"></span>
+            </span>
+          </label>
+          <label class="flex items-center justify-between gap-md px-lg py-md cursor-pointer">
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Spoken punctuation</span>
+            <span class="relative inline-flex items-center w-11 h-6 rounded-full bg-surface-container-high p-xs justify-start">
+              <span class="w-4 h-4 rounded-full bg-on-surface-variant"></span>
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <!-- Group 4: My vocabulary -->
+      <section aria-labelledby="pref-vocab" class="flex flex-col gap-sm">
+        <h2 id="pref-vocab" data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant px-xs">My vocabulary</h2>
+        <button type="button" class="w-full text-left rounded-md bg-surface-container px-lg py-md flex items-center justify-between gap-md hover:bg-surface-container-high transition-colors">
+          <div class="flex flex-wrap items-center gap-xs">
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-sm py-xs rounded-sm bg-surface text-on-surface">uv</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-sm py-xs rounded-sm bg-surface text-on-surface">PyGObject</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-sm py-xs rounded-sm bg-surface text-on-surface">agy</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-sm py-xs rounded-sm bg-surface text-on-surface">APHELION</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-sm py-xs rounded-sm bg-surface text-on-surface">GStreamer</span>
+          </div>
+          <span class="material-symbols-outlined text-[18px] text-on-surface-variant shrink-0" aria-hidden="true">chevron_right</span>
+        </button>
+      </section>
+
+      <!-- Group 5: Privacy -->
+      <section aria-labelledby="pref-privacy" class="flex flex-col gap-sm pb-sm">
+        <h2 id="pref-privacy" data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant px-xs">Privacy</h2>
+        <div class="rounded-md bg-surface-container divide-y divide-outline-variant overflow-hidden">
+          <label class="flex items-center justify-between gap-md px-lg py-md cursor-pointer">
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Keep text history</span>
+            <span class="relative inline-flex items-center w-11 h-6 rounded-full bg-amber p-xs justify-end">
+              <span class="w-4 h-4 rounded-full bg-on-amber"></span>
+            </span>
+          </label>
+          <div class="flex items-center justify-between gap-md px-lg py-md">
+            <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Keep last</span>
+            <div class="inline-flex items-center rounded-sm bg-surface overflow-hidden border border-outline-variant">
+              <button type="button" aria-label="Decrease" class="px-sm py-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high font-label text-label-md">−</button>
+              <span data-design-text-token="mono-sm" class="px-md py-xs font-mono text-mono-sm text-on-surface tabular-nums">Last 20</span>
+              <button type="button" aria-label="Increase" class="px-sm py-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high font-label text-label-md">+</button>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-md px-lg py-md">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Audio is never saved</span>
+            <button type="button" class="px-md py-xs rounded-full bg-error-surface text-error font-label text-label-sm hover:opacity-90 transition-opacity">
+              <span data-design-text-token="label-sm">Clear history</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+
+
+</body></html>
