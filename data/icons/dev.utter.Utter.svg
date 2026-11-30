@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="UTTER">
+  <defs>
+    <!-- Deep GNOME HIG charcoal squircle gradient -->
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#27272E"/>
+      <stop offset="55%" stop-color="#1E1E22"/>
+      <stop offset="100%" stop-color="#16161A"/>
+    </linearGradient>
+    <!-- Warm Quiet UTTER amber gradient -->
+    <linearGradient id="amber-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFCA75"/>
+      <stop offset="38%" stop-color="#F5A524"/>
+      <stop offset="100%" stop-color="#D9820B"/>
+    </linearGradient>
+    <!-- Subtle warm radial glow behind the U soundwave -->
+    <radialGradient id="ambient-glow" cx="50%" cy="62%" r="42%">
+      <stop offset="0%" stop-color="#F5A524" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#F5A524" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="bar-shadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2.2" flood-color="#000000" flood-opacity="0.38"/>
+    </filter>
+  </defs>
+
+  <!-- Subtle GNOME squircle base drop shadow -->
+  <rect x="10" y="13" width="108" height="108" rx="26" fill="#0A0A0D" opacity="0.55"/>
+
+  <!-- Main deep charcoal GNOME squircle -->
+  <rect x="10" y="10" width="108" height="108" rx="26" fill="url(#bg-grad)" stroke="#383842" stroke-width="1.75"/>
+
+  <!-- Subtle warm ambient glow inside squircle -->
+  <rect x="11" y="11" width="106" height="106" rx="25" fill="url(#ambient-glow)"/>
+
+  <!-- Crisp top inner specular hairline -->
+  <rect x="11.75" y="11.75" width="104.5" height="104.5" rx="24.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="1"/>
+
+  <!-- 7 perfectly symmetric vertical rounded amber soundwave bars forming a stylized "U" -->
+  <g fill="url(#amber-grad)" filter="url(#bar-shadow)">
+    <!-- Outer U arms (bars 1 & 7) -->
+    <rect x="24.2" y="32" width="7.6" height="46" rx="3.8"/>
+    <rect x="96.2" y="32" width="7.6" height="46" rx="3.8"/>
+
+    <!-- Inner U shoulders (bars 2 & 6) -->
+    <rect x="36.2" y="45" width="7.6" height="44" rx="3.8"/>
+    <rect x="84.2" y="45" width="7.6" height="44" rx="3.8"/>
+
+    <!-- Lower U curve (bars 3 & 5) -->
+    <rect x="48.2" y="63" width="7.6" height="31" rx="3.8"/>
+    <rect x="72.2" y="63" width="7.6" height="31" rx="3.8"/>
+
+    <!-- Center U nadir (bar 4) -->
+    <rect x="60.2" y="69" width="7.6" height="27" rx="3.8"/>
+  </g>
+
+  <!-- Signature Quiet UTTER amber listening dot nestled cleanly in the U aperture -->
+  <circle cx="64" cy="40" r="4.8" fill="#FFB957" filter="url(#bar-shadow)"/>
+</svg>

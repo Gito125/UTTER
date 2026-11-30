@@ -48,5 +48,5 @@ warn_unused_ignores = true
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["faster_whisper", "faster_whisper.*", "sherpa_onnx", "sherpa_onnx.*", "soundfile", "jiwer"]
+module = ["faster_whisper", "faster_whisper.*", "sherpa_onnx", "sherpa_onnx.*", "soundfile", "jiwer", "psutil"]
 ignore_missing_imports = true

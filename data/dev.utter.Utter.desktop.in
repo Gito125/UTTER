@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=UTTER
+GenericName=Local Voice-to-Text
+Comment=Speak. Transcribe. Create. Local-first voice-to-text for Linux.
+Exec=@UTTER_BIN@
+Icon=dev.utter.Utter
+Terminal=false
+Categories=Utility;AudioVideo;Development;
+Keywords=voice;speech;dictation;transcribe;stt;utter;
+StartupNotify=true
+StartupWMClass=dev.utter.Utter
+DBusActivatable=false
+Actions=Toggle;
+
+[Desktop Action Toggle]
+Name=Toggle Recording
+Exec=@UTTER_BIN@ --toggle

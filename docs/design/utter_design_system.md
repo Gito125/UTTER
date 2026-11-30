@@ -7,6 +7,18 @@ description: "Calm, native Linux GNOME / libadwaita dark design system for UTTER
 
 UTTER is a quiet, minimal, native Linux GNOME (libadwaita) desktop voice-to-text application that converts spoken instructions into editable text, making it easier to communicate with coding agents and other desktop tools. The interface prioritizes calm readability and focused utility: a deep charcoal canvas, subtle tonal card separation without gradients, crisp Inter typography paired with JetBrains Mono for technical precision, and a single warm amber accent reserved strictly for active recording and the primary stop action.
 
+## Brand Identity & App Logo
+
+- **Mark:** Minimal stylized **"U"** formed from vertical rounded soundwave pill bars — directly echoing UTTER's 48-bar live waveform.
+- **Palette:** Deep charcoal (`#1E1E22`) GNOME HIG rounded squircle with a subtle `1 px` `#36363E` rim and warm amber (`#F5A524`) vertical pill bars.
+- **Asset paths:**
+  - Full-color scalable icon: `data/icons/dev.utter.Utter.svg` (installed to `~/.local/share/icons/hicolor/scalable/apps/dev.utter.Utter.svg`)
+  - Symbolic monochrome icon: `data/icons/dev.utter.Utter-symbolic.svg`
+  - Desktop entry: `data/dev.utter.Utter.desktop` (installed to `~/.local/share/applications/dev.utter.Utter.desktop` with `StartupWMClass=dev.utter.Utter`)
+- **Placements:**
+  1. **GNOME Dock / Taskbar & App Grid** (via `APP_ID=dev.utter.Utter` + `.desktop` + hicolor icon theme).
+  2. **Idle screen hero mark** (replacing the generic system microphone icon above the shortcut hint).
+
 ## Colors
 
 The palette is strictly dark-mode native, anchored by GNOME's cool charcoal surfaces and a single warm amber accent (`#F5A524`) used exclusively to signal active listening and the primary recording control.

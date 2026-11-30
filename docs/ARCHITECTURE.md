@@ -139,9 +139,12 @@ Canonical reference: `docs/design/utter_design_system.md` and the 8 HTML screens
 | `on-amber` | `#2A1800` | High-contrast text/icon on amber |
 | `error` / `error-surface` | `#E5484D` / `#3C2529` | Error banner and icon |
 
-### Native GTK4 / libadwaita Mapping
+### Native GTK4 / libadwaita Mapping & Visual Polish Spec
+- **App Identity & Dock Icon:** Scalable GNOME HIG squircle SVG (`data/icons/dev.utter.Utter.svg`: deep `#1E1E22` charcoal tile + warm `#F5A524` vertical soundwave bars forming a minimal **"U"**) installed into `~/.local/share/icons/hicolor/scalable/apps/` alongside `~/.local/share/applications/dev.utter.Utter.desktop` (`Icon=dev.utter.Utter`, `StartupWMClass=dev.utter.Utter`) so GNOME Wayland displays the custom logo in the Dock, Taskbar, and App Grid. The same logo mark renders as the hero mark on the Idle screen.
 - **Window:** `480 × 560 px` main card (Settings `480 × 640`), `12 px` corners, `Adw.HeaderBar` (flat), `Adw.NavigationView` for Settings & History push pages.
-- **Typography:** Adwaita Sans (16 px / 1.5 line-height body) + Adwaita Mono (13 px tabular-nums timers & shortcut hints).
-- **Icons:** Native Adwaita symbolic icons.
-- **Waveform:** Custom `Gtk.Widget` drawing 48 centered vertical pill bars (3 px wide, 64 px area), driven by GStreamer `level` messages off the main loop.
-- **Keyboard Flow:** `Super+Alt+Space` toggle record · `Ctrl+Enter` Copy & Close · `Esc` cancel/hide · `Ctrl+Q` quit.
+- **Proportions & Layout Balance:** Bottom recording bar uses `Gtk.CenterBox` so the primary amber `Stop` pill stays dead-center regardless of the right-hand mode chip width; transcription card uses generous internal padding (`18–20 px`) and subtle `1 px` `#36363E` surface stepping & depth.
+- **Typography:** Adwaita Sans (16 px / 1.5 line-height body) + Adwaita Mono (13 px tabular-nums timers & styled keycap shortcut chips `Super+Alt+Space`, `Ctrl+Enter`).
+- **Icons:** Native Adwaita symbolic icons for UI actions; custom soundwave-"U" SVG for UTTER branding.
+- **Waveform & Live Motion:** Custom `Gtk.DrawingArea` running smooth 60 fps interpolated physics across 48 centered vertical pill bars (3 px wide, 64 px area), paired with an animated pulsing amber listening dot, a live blinking caret on incoming partial text, and a gentle finalizing pulse while the last chunk completes.
+- **Settings & History Chrome:** Grouped `#2A2A30` preference cards (`Adw.ToggleGroup` for `Toggle | Hold`, 3-mode Engine picker, Mic dropdown, `Adw.WrapBox` vocabulary pill chips, Privacy shield callout) and styled History search + boxed-list layout matching `docs/design/utter_settings` and `docs/design/utter_history`.
+- **Keyboard Flow:** `Super+Alt+Space` toggle record · `Ctrl+Enter` Copy & Close · `Esc` cancel/hide · `Space` record from Idle · `Ctrl+Q` quit.
