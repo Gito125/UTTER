@@ -15,8 +15,8 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 | Phase 0 | Foundation | `phase-0-foundation` | ✅ Complete (merged to `main`) |
 | Phase 1 | Voice Lab (APHELION Benchmark Spike) | `phase-1-voice-lab` | ✅ Complete (merged to `main`) |
 | Phase 2 | Core Loop (v0.1) | `phase-2-core-loop` | ✅ Complete (merged to `main`) |
-| Phase 3 | UI Overhaul, Polish & Accessibility | `phase-3-polish` | 🔄 In Progress |
-| Phase 4 | Workflow & Power Features (v0.2) | `phase-4-workflow` | ⏳ Pending |
+| Phase 3 | UI Overhaul, Polish & Accessibility | `phase-3-polish` | ✅ Complete (merged to `main`) |
+| Phase 4 | Workflow & Power Features (v0.2) | `phase-4-workflow` | 🔄 In Progress |
 | Phase 5 | Agent Handoff (v0.3) | `phase-5-agent-handoff` | ⏳ Pending |
 | Phase 6+ | Future / Opt-in Cloud & AI Polish | `phase-6-future` | 📋 Backlog |
 
@@ -99,7 +99,7 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 - [x] **Complete Settings & History Views:** All 5 Settings groups (`Recording` with `Adw.ToggleGroup` `Toggle | Hold` + Mic + keycap shortcut; `Speech engine` with 3 modes & dynamic subtitle + idle unload; `Text cleanup` 4 amber switches; `My vocabulary` `Adw.WrapBox` mono chips; `Privacy` history switches + `"Audio is never saved"` + Clear button) and styled History search + empty-state card
 - [x] **Keyboard & Accessibility:** Full accessible labels + shortcuts (`Space`, `Ctrl+Enter`, `Esc`, `Ctrl+,`, `Ctrl+H`, `Ctrl+Q`)
 - [x] **Visual Verification:** Captured & visually inspected real APHELION GTK4 PNG snapshots of Idle, Finalizing/Waveform, Review, Error, Settings, and History (catching & fixing ComboRow truncation and footer centering)
-- [ ] User live desktop approval before merging `phase-3-polish` → `main`
+- [x] User live desktop approval & merge `phase-3-polish` → `main`
 
 ### Exit Criteria
 - Real screenshots on APHELION match and elevate the "Quiet UTTER" Stitch screens across all states.
