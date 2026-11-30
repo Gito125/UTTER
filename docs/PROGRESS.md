@@ -17,7 +17,7 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 | Phase 2 | Core Loop (v0.1) | `phase-2-core-loop` | ✅ Complete (merged to `main`) |
 | Phase 3 | UI Overhaul, Polish & Accessibility | `phase-3-polish` | ✅ Complete (merged to `main`) |
 | Phase 4 | Workflow & Power Features (v0.2) | `phase-4-workflow` | ✅ Complete (merged to `main`) |
-| Phase 5 | Agent Handoff (v0.3) | `phase-5-agent-handoff` | 🔄 In Progress |
+| Phase 5 | Agent Handoff (v0.3) | `phase-5-agent-handoff` | ✅ Complete (merged to `main`) |
 | Phase 6+ | Future / Opt-in Cloud & AI Polish | `phase-6-future` | 📋 Backlog |
 
 ---
@@ -130,12 +130,15 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 
 ## Phase 5 — Agent Handoff (v0.3)
 
-**Goal:** Pluggable destination adapters for direct confirmed handoff to `agy` and other tools.
+**Goal:** Pluggable destination adapters for direct confirmed handoff to `agy`, terminals, and any desktop app.
 
 ### Deliverables
-- [ ] `DestinationAdapter` interface + clipboard default
-- [ ] Investigated & supported `agy` / terminal (e.g., tmux) destination adapters
-- [ ] Explicit user confirmation preserved before any text leaves UTTER
+- [x] `DestinationAdapter` & `DestinationManager` registry (`src/utter/destinations/registry.py`) with 3 selectable destinations
+- [x] `AutoPasteDestination` (`src/utter/destinations/autopaste.py`): GNOME `RemoteDesktop` portal keyboard injection with `persist_mode=2` restore token, 3 paste shortcuts (`Universal Shift+Insert` with dual `CLIPBOARD` + `PRIMARY`, `Terminal Ctrl+Shift+V`, `Standard App Ctrl+V`), automatic graceful clipboard fallback, **never presses Enter** (SRS-TXT-06)
+- [x] `TmuxDestination` (`src/utter/destinations/tmux.py`): live pane discovery preferring active coding-agent panes (`agy`, `gemini`, `claude`), safe bracketed paste (`tmux load-buffer` + `tmux paste-buffer -p`), **never presses Enter**
+- [x] Review destination switcher chip + adaptive primary button (`Copy & Close` / `Paste & Close` / `Send to tmux`) + full Settings **Handoff & destination** group (`Destination`, `Auto-Paste shortcut`, live `tmux target pane`, one-click `"Grant / Test"` permission)
+- [x] Full Settings audit & TOML persistence (`[handoff]` section) + unit & live GTK4 UI tests passing
+- [x] User live desktop approval (Auto-Paste verified live into `agy`) & merge `phase-5-agent-handoff` → `main`
 
 ### Exit Criteria
 - One-keypress confirmed handoff to `agy`; nothing is ever auto-submitted.

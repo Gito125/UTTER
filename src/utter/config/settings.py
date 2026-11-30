@@ -119,6 +119,11 @@ class UtterSettings:
     keep_history: bool = False
     history_limit: int = 20
 
+    # Handoff / Destination (ADR 0008, Phase 5)
+    destination: str = "clipboard"  # "clipboard" | "autopaste" | "tmux"
+    paste_shortcut: str = "universal"  # "universal" | "ctrl_shift_v" | "ctrl_v"
+    tmux_target: str = ""  # empty = auto-select active / coding-agent pane
+
     @property
     def active_profile(self) -> ModelProfile:
         return PROFILES_BY_KEY.get(self.model_profile, PROFILES_BY_KEY[DEFAULT_PROFILE_KEY])
@@ -150,6 +155,11 @@ class UtterSettings:
                 "keep_history": self.keep_history,
                 "history_limit": self.history_limit,
             },
+            "handoff": {
+                "destination": self.destination,
+                "paste_shortcut": self.paste_shortcut,
+                "tmux_target": self.tmux_target,
+            },
         }
 
     @classmethod
@@ -158,6 +168,7 @@ class UtterSettings:
         eng = raw.get("engine", {})
         txt = raw.get("text", {})
         priv = raw.get("privacy", {})
+        handoff = raw.get("handoff", {})
         defaults = cls()
 
         profile_key = str(eng.get("profile", defaults.model_profile))
@@ -167,6 +178,14 @@ class UtterSettings:
         mode = str(rec.get("mode", defaults.recording_mode))
         if mode not in ("toggle", "hold"):
             mode = "toggle"
+
+        dest = str(handoff.get("destination", defaults.destination))
+        if dest not in ("clipboard", "autopaste", "tmux"):
+            dest = "clipboard"
+
+        paste_sc = str(handoff.get("paste_shortcut", defaults.paste_shortcut))
+        if paste_sc not in ("universal", "ctrl_shift_v", "ctrl_v"):
+            paste_sc = "universal"
 
         vocab = txt.get("vocabulary", defaults.vocabulary)
         vocab_list = [str(v) for v in vocab] if isinstance(vocab, list) else defaults.vocabulary
@@ -191,6 +210,9 @@ class UtterSettings:
             vocabulary=vocab_list,
             keep_history=bool(priv.get("keep_history", defaults.keep_history)),
             history_limit=max(1, int(priv.get("history_limit", defaults.history_limit))),
+            destination=dest,
+            paste_shortcut=paste_sc,
+            tmux_target=str(handoff.get("tmux_target", defaults.tmux_target)),
         )
 
 

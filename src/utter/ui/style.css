@@ -343,6 +343,25 @@ button.utter-ghost-btn:hover {
   color: @utter_on_surface_variant;
 }
 
+dropdown.utter-dest-dropdown > button {
+  background-color: @utter_surface_container;
+  border: 1px solid @utter_outline;
+  border-radius: 9999px;
+  padding: 2px 10px;
+  min-height: 26px;
+  font-size: 12px;
+  font-weight: 500;
+  color: @utter_on_surface_variant;
+  box-shadow: none;
+  transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out;
+}
+
+dropdown.utter-dest-dropdown > button:hover {
+  background-color: @utter_surface_high;
+  border-color: @utter_outline_strong;
+  color: @utter_on_surface;
+}
+
 /* Error banner card */
 .utter-error-banner {
   background-color: @utter_error_surface;

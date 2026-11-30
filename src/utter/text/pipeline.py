@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 
 # Common developer phonetic misrecognitions observed on APHELION Phase 1 benchmarks
 DEFAULT_PHONETIC_ALIASES: dict[str, str] = {
+    "ata": "UTTER",
+    "atta": "UTTER",
     "pipe wire src": "pipewiresrc",
     "pipewire src": "pipewiresrc",
     "pipe wire set": "pipewiresrc",

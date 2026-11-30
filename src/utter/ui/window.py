@@ -20,6 +20,14 @@ from utter.config.settings import MODEL_PROFILES  # noqa: E402
 from utter.core.controller import UtterController  # noqa: E402
 from utter.core.session import DictationSession  # noqa: E402
 from utter.core.state import AppState, EngineState, ErrorInfo  # noqa: E402
+from utter.destinations.autopaste import PASTE_MODES  # noqa: E402
+from utter.destinations.base import DeliveryResult  # noqa: E402
+from utter.destinations.registry import (  # noqa: E402
+    DEFAULT_DESTINATION_KEY,
+    DESTINATION_PROFILES,
+    DESTINATIONS_BY_KEY,
+)
+from utter.destinations.tmux import TmuxPane, list_tmux_panes  # noqa: E402
 from utter.system.autostart import is_autostart_enabled, set_autostart  # noqa: E402
 from utter.system.shortcuts import (  # noqa: E402
     install_gnome_shortcut,
@@ -71,8 +79,10 @@ class UtterWindow(Adw.ApplicationWindow):
         self._caret_source_id: int | None = None
         self._caret_visible = True
         self._mic_devices: list[AudioDevice] = []
+        self._tmux_panes: list[TmuxPane] = []
         self._updating_settings_ui = False
         self._engine_row: Adw.ComboRow | None = None
+        self._dest_settings_row: Adw.ComboRow | None = None
         self._vocab_wrap: Any | None = None
         self._vocab_entry: Gtk.Entry | None = None
         self._shortcut_btn: Gtk.Button | None = None
@@ -275,12 +285,26 @@ class UtterWindow(Adw.ApplicationWindow):
         self._transcript_card.append(self._transcript_stack)
         body.append(self._transcript_card)
 
-        # 5. Word count row (Review / Copied)
+        # 5. Review metadata row (word count left + compact destination switcher right)
+        self._review_meta_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self._word_count_label = Gtk.Label(label="0 words")
         self._word_count_label.add_css_class("utter-word-count")
         self._word_count_label.set_halign(Gtk.Align.START)
-        self._word_count_label.set_visible(False)
-        body.append(self._word_count_label)
+        self._word_count_label.set_hexpand(True)
+        self._word_count_label.set_valign(Gtk.Align.CENTER)
+
+        dest_short_names = Gtk.StringList.new([p.short_label for p in DESTINATION_PROFILES])
+        self._review_dest_dropdown = Gtk.DropDown(model=dest_short_names)
+        self._review_dest_dropdown.add_css_class("utter-dest-dropdown")
+        self._review_dest_dropdown.set_tooltip_text("Switch handoff destination")
+        _set_a11y_label(self._review_dest_dropdown, "Handoff destination")
+        self._sync_review_dest_dropdown()
+        self._review_dest_dropdown.connect("notify::selected", self._on_review_dest_changed)
+
+        self._review_meta_row.append(self._word_count_label)
+        self._review_meta_row.append(self._review_dest_dropdown)
+        self._review_meta_row.set_visible(False)
+        body.append(self._review_meta_row)
 
         # 6. Bottom footer stack (idle / recording / review)
         self._footer_stack = Gtk.Stack()
@@ -410,22 +434,47 @@ class UtterWindow(Adw.ApplicationWindow):
         spacer = Gtk.Box()
         spacer.set_hexpand(True)
 
-        copy_btn = Gtk.Button()
-        copy_btn.add_css_class("utter-primary-pill")
-        _set_a11y_label(copy_btn, "Copy transcript and close")
+        self._copy_btn = Gtk.Button()
+        self._copy_btn.add_css_class("utter-primary-pill")
+        _set_a11y_label(self._copy_btn, "Deliver transcript and close")
         c_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        c_inner.append(Gtk.Label(label="Copy & Close"))
+        self._copy_btn_label = Gtk.Label(label=self._active_dest_button_label())
+        c_inner.append(self._copy_btn_label)
         kbd = Gtk.Label(label="Ctrl+Enter")
         kbd.add_css_class("utter-shortcut-badge")
         c_inner.append(kbd)
-        copy_btn.set_child(c_inner)
-        copy_btn.connect("clicked", lambda _b: self._do_copy_and_close())
+        self._copy_btn.set_child(c_inner)
+        self._copy_btn.connect("clicked", lambda _b: self._do_copy_and_close())
 
         box.append(discard_btn)
         box.append(again_btn)
         box.append(spacer)
-        box.append(copy_btn)
+        box.append(self._copy_btn)
         return box
+
+    def _active_dest_button_label(self) -> str:
+        prof = DESTINATIONS_BY_KEY.get(
+            self._controller.settings.destination,
+            DESTINATIONS_BY_KEY[DEFAULT_DESTINATION_KEY],
+        )
+        return prof.button_label
+
+    def _sync_review_dest_dropdown(self) -> None:
+        cur = self._controller.settings.destination
+        idx = next((i for i, p in enumerate(DESTINATION_PROFILES) if p.key == cur), 0)
+        self._updating_settings_ui = True
+        self._review_dest_dropdown.set_selected(idx)
+        self._updating_settings_ui = False
+
+    def _on_review_dest_changed(self, dropdown: Gtk.DropDown, _pspec: Any) -> None:
+        if self._updating_settings_ui:
+            return
+        idx = int(dropdown.get_selected())
+        if 0 <= idx < len(DESTINATION_PROFILES):
+            prof = DESTINATION_PROFILES[idx]
+            self._controller.settings.destination = prof.key
+            self._copy_btn_label.set_text(prof.button_label)
+            self._controller.update_settings(reload_model_if_changed=False)
 
     # ------------------------------------------------------------------
     # Settings Page (complete 5-group Quiet UTTER preferences view)
@@ -503,7 +552,68 @@ class UtterWindow(Adw.ApplicationWindow):
         rec_group.add(autostart_row)
         pref_page.add(rec_group)
 
-        # Group 2: Speech engine (our 3 benchmark-selected modes)
+        # Group 2: Handoff / Destination (Phase 5 — ADR 0008)
+        handoff_group = Adw.PreferencesGroup(
+            title="Handoff & destination",
+            description=(
+                "Deliver confirmed text into agy, any terminal, or clipboard (never auto-submits)."
+            ),
+        )
+        dest_labels = Gtk.StringList.new([p.label for p in DESTINATION_PROFILES])
+        active_dest_prof = DESTINATIONS_BY_KEY.get(
+            cfg.destination, DESTINATIONS_BY_KEY[DEFAULT_DESTINATION_KEY]
+        )
+        dest_row = Adw.ComboRow(
+            title="Destination",
+            subtitle=active_dest_prof.description,
+            model=dest_labels,
+        )
+        dest_idx = next(
+            (i for i, p in enumerate(DESTINATION_PROFILES) if p.key == active_dest_prof.key),
+            0,
+        )
+        dest_row.set_selected(dest_idx)
+        dest_row.connect("notify::selected", self._on_settings_dest_selected)
+        self._dest_settings_row = dest_row
+        handoff_group.add(dest_row)
+
+        paste_labels = Gtk.StringList.new([label for _key, label in PASTE_MODES])
+        paste_row = Adw.ComboRow(title="Auto-Paste shortcut", model=paste_labels)
+        paste_idx = next(
+            (i for i, (k, _lbl) in enumerate(PASTE_MODES) if k == cfg.paste_shortcut),
+            0,
+        )
+        paste_row.set_selected(paste_idx)
+        paste_row.connect("notify::selected", self._on_paste_shortcut_selected)
+        handoff_group.add(paste_row)
+
+        self._tmux_panes = list_tmux_panes()
+        tmux_labels = ["Auto (active / coding agent pane)"] + [p.label for p in self._tmux_panes]
+        tmux_row = Adw.ComboRow(
+            title="tmux target pane",
+            model=Gtk.StringList.new(tmux_labels),
+        )
+        tmux_idx = next(
+            (i + 1 for i, p in enumerate(self._tmux_panes) if p.target == cfg.tmux_target),
+            0,
+        )
+        tmux_row.set_selected(tmux_idx)
+        tmux_row.connect("notify::selected", self._on_tmux_target_selected)
+        handoff_group.add(tmux_row)
+
+        portal_row = Adw.ActionRow(
+            title="Auto-Paste permission",
+            subtitle="One-time GNOME RemoteDesktop keyboard approval",
+        )
+        grant_btn = Gtk.Button(label="Grant / Test")
+        grant_btn.add_css_class("utter-secondary-pill")
+        grant_btn.set_valign(Gtk.Align.CENTER)
+        grant_btn.connect("clicked", self._on_grant_autopaste_clicked)
+        portal_row.add_suffix(grant_btn)
+        handoff_group.add(portal_row)
+        pref_page.add(handoff_group)
+
+        # Group 3: Speech engine (our 3 benchmark-selected modes)
         eng_group = Adw.PreferencesGroup(title="Speech engine")
         model_labels = Gtk.StringList.new([p.label for p in MODEL_PROFILES])
         engine_row = Adw.ComboRow(
@@ -669,6 +779,48 @@ class UtterWindow(Adw.ApplicationWindow):
     def _on_clear_history_clicked(self, _btn: Gtk.Button) -> None:
         self._controller.clear_history()
         self.show_toast("History cleared")
+
+    def _on_settings_dest_selected(self, row: Adw.ComboRow, _pspec: Any) -> None:
+        if self._updating_settings_ui:
+            return
+        idx = int(row.get_selected())
+        if 0 <= idx < len(DESTINATION_PROFILES):
+            prof = DESTINATION_PROFILES[idx]
+            self._controller.settings.destination = prof.key
+            if self._dest_settings_row is not None:
+                self._dest_settings_row.set_subtitle(prof.description)
+            self._copy_btn_label.set_text(prof.button_label)
+            self._sync_review_dest_dropdown()
+            self._controller.update_settings(reload_model_if_changed=False)
+
+    def _on_paste_shortcut_selected(self, row: Adw.ComboRow, _pspec: Any) -> None:
+        if self._updating_settings_ui:
+            return
+        idx = int(row.get_selected())
+        if 0 <= idx < len(PASTE_MODES):
+            self._controller.settings.paste_shortcut = PASTE_MODES[idx][0]
+            self._controller.update_settings(reload_model_if_changed=False)
+
+    def _on_tmux_target_selected(self, row: Adw.ComboRow, _pspec: Any) -> None:
+        if self._updating_settings_ui:
+            return
+        idx = int(row.get_selected())
+        if idx == 0:
+            self._controller.settings.tmux_target = ""
+        elif 1 <= idx <= len(self._tmux_panes):
+            self._controller.settings.tmux_target = self._tmux_panes[idx - 1].target
+        self._controller.update_settings(reload_model_if_changed=False)
+
+    def _on_grant_autopaste_clicked(self, btn: Gtk.Button) -> None:
+        btn.set_sensitive(False)
+        btn.set_label("Waiting…")
+
+        def done(ok: bool, msg: str) -> None:
+            btn.set_sensitive(True)
+            btn.set_label("Authorized ✓" if ok else "Grant / Test")
+            self.show_toast(msg)
+
+        self._controller.authorize_autopaste_async(done)
 
     def _make_switch_row(self, title: str, active: bool, attr_name: str) -> Adw.SwitchRow:
         row = Adw.SwitchRow(title=title)
@@ -930,7 +1082,7 @@ class UtterWindow(Adw.ApplicationWindow):
             self._text_view.set_cursor_visible(False)
             self._text_buffer.set_text("")
             self._transcript_stack.set_visible_child_name("empty")
-            self._word_count_label.set_visible(False)
+            self._review_meta_row.set_visible(False)
             self._footer_stack.set_visible_child_name("idle")
 
         elif state == AppState.RECORDING:
@@ -956,7 +1108,7 @@ class UtterWindow(Adw.ApplicationWindow):
             self._text_view.set_cursor_visible(False)
             self._transcript_stack.set_visible_child_name("text")
             self._render_live_buffer()
-            self._word_count_label.set_visible(False)
+            self._review_meta_row.set_visible(False)
             self._stop_btn.set_sensitive(True)
             self._footer_stack.set_visible_child_name("recording")
 
@@ -976,7 +1128,7 @@ class UtterWindow(Adw.ApplicationWindow):
             self._text_view.set_cursor_visible(False)
             self._transcript_stack.set_visible_child_name("text")
             self._render_live_buffer(show_caret=False)
-            self._word_count_label.set_visible(False)
+            self._review_meta_row.set_visible(False)
             self._stop_btn.set_sensitive(False)
             self._footer_stack.set_visible_child_name("recording")
 
@@ -990,7 +1142,10 @@ class UtterWindow(Adw.ApplicationWindow):
             self._text_view.set_editable(True)
             self._text_view.set_cursor_visible(True)
             self._update_word_count()
-            self._word_count_label.set_visible(True)
+            self._sync_review_dest_dropdown()
+            self._copy_btn_label.set_text(self._active_dest_button_label())
+            self._copy_btn.set_sensitive(True)
+            self._review_meta_row.set_visible(True)
             self._footer_stack.set_visible_child_name("review")
             self._text_view.grab_focus()
 
@@ -998,7 +1153,7 @@ class UtterWindow(Adw.ApplicationWindow):
             self._status_row.set_visible(False)
             self._waveform.set_visible(False)
             self._divider.set_visible(True)
-            self._word_count_label.set_visible(True)
+            self._review_meta_row.set_visible(True)
             self._footer_stack.set_visible_child_name("review")
 
         elif state == AppState.ERROR:
@@ -1015,7 +1170,7 @@ class UtterWindow(Adw.ApplicationWindow):
             has_text = bool(self.get_editor_text().strip())
             self._transcript_stack.set_visible_child_name("text" if has_text else "empty")
             self._text_view.set_editable(has_text)
-            self._word_count_label.set_visible(has_text)
+            self._review_meta_row.set_visible(has_text)
             self._footer_stack.set_visible_child_name("idle")
 
     def _on_transcript_update(self, session: DictationSession) -> None:
@@ -1097,7 +1252,22 @@ class UtterWindow(Adw.ApplicationWindow):
         self._word_count_label.set_text(f"{count} {noun}")
 
     def _do_copy_and_close(self) -> None:
-        res = self._controller.copy_transcript(self.get_editor_text())
+        text = self.get_editor_text()
+        if self._controller.settings.destination == "autopaste":
+            self._copy_btn.set_sensitive(False)
+
+            def on_done(res: DeliveryResult) -> None:
+                self._copy_btn.set_sensitive(True)
+                if res.ok:
+                    self._controller.complete_copied_cycle()
+                    if self.get_visible():
+                        self.show_toast(res.message)
+                        GLib.timeout_add(650, self._finish_copy_hide)
+
+            self._controller.deliver_transcript_async(text, on_done)
+            return
+
+        res = self._controller.copy_transcript(text)
         if res.ok:
             self.show_toast(res.message)
             GLib.timeout_add(650, self._finish_copy_hide)

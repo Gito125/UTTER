@@ -17,6 +17,7 @@ from utter.audio.capture import GStreamerAudioCapture  # noqa: E402
 from utter.config.settings import default_log_path, load_settings  # noqa: E402
 from utter.core.controller import UtterController  # noqa: E402
 from utter.destinations.clipboard import ClipboardDestination  # noqa: E402
+from utter.destinations.registry import DestinationManager  # noqa: E402
 from utter.system.shortcuts import PortalHoldShortcut  # noqa: E402
 from utter.ui.window import UtterWindow, load_app_css  # noqa: E402
 
@@ -99,10 +100,14 @@ class UtterApplication(Adw.Application):
         settings = load_settings()
         audio = GStreamerAudioCapture(dispatch=_glib_dispatch)
         clipboard = ClipboardDestination()
+        dest_mgr = DestinationManager(
+            before_paste=lambda: _glib_dispatch(self._hide_window),
+        )
         self._controller = UtterController(
             settings=settings,
             audio=audio,
             destination=clipboard,
+            destination_manager=dest_mgr,
             dispatch=_glib_dispatch,
         )
 

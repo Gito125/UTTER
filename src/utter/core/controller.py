@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
@@ -13,6 +14,7 @@ from utter.config.settings import UtterSettings, save_settings
 from utter.core.session import DictationSession, WordConfidence
 from utter.core.state import AppState, EngineState, ErrorInfo, StateMachine
 from utter.destinations.base import DeliveryResult, DestinationAdapter
+from utter.destinations.registry import DestinationManager
 from utter.engine_client.client import EngineClient
 from utter.text.pipeline import CleanupOptions, clean_transcript
 
@@ -35,6 +37,7 @@ class UtterController:
         settings: UtterSettings,
         audio: AudioCaptureProtocol,
         destination: DestinationAdapter,
+        destination_manager: DestinationManager | None = None,
         engine_client: EngineClient | None = None,
         engine_command: list[str] | None = None,
         dispatch: Callable[[Callable[[], None]], None] | None = None,
@@ -46,6 +49,7 @@ class UtterController:
         self.history = history_store or HistoryStore()
         self._audio = audio
         self._destination = destination
+        self.destination_manager = destination_manager
         self._dispatch = dispatch or (lambda fn: fn())
         self._save_config = save_config_fn or save_settings
         self._engine = engine_client or EngineClient(
@@ -279,17 +283,13 @@ class UtterController:
             self._pending_finalize_replay = True
             self.preload_engine()
 
-    def copy_transcript(self, text_override: str | None = None) -> DeliveryResult:
-        """Deliver user-confirmed edited transcript to the active destination (clipboard)."""
-        if self._session is not None and text_override is not None:
-            self._session.edited_text = text_override
-        text = (
-            text_override
-            if text_override is not None
-            else (self._session.display_text if self._session else "")
-        )
-        cleaned = text.strip()
-        result = self._destination.deliver(cleaned)
+    def active_destination(self) -> DestinationAdapter:
+        """Resolve the currently selected handoff destination (Clipboard / Auto-Paste / tmux)."""
+        if self.destination_manager is not None:
+            return self.destination_manager.resolve(self.settings)
+        return self._destination
+
+    def _finish_delivery(self, cleaned: str, result: DeliveryResult) -> DeliveryResult:
         if result.ok:
             if self.settings.keep_history and cleaned:
                 self.history.add(cleaned, limit=self.settings.history_limit)
@@ -301,14 +301,70 @@ class UtterController:
         else:
             self._fail(
                 ErrorInfo(
-                    code="clipboard_failed",
-                    title="Could not copy to clipboard",
+                    code="handoff_failed",
+                    title=result.message or "Handoff failed",
                     detail=result.error_detail or result.message,
                     recoverable=True,
                     can_retry_audio=False,
                 )
             )
         return result
+
+    def copy_transcript(self, text_override: str | None = None) -> DeliveryResult:
+        """Deliver user-confirmed edited transcript to the active destination."""
+        if self._session is not None and text_override is not None:
+            self._session.edited_text = text_override
+        text = (
+            text_override
+            if text_override is not None
+            else (self._session.display_text if self._session else "")
+        )
+        cleaned = text.strip()
+        result = self.active_destination().deliver(cleaned)
+        return self._finish_delivery(cleaned, result)
+
+    def deliver_transcript_async(
+        self,
+        text_override: str | None,
+        on_complete: Callable[[DeliveryResult], None],
+    ) -> None:
+        """Run destination handoff off the GTK main thread (prevents portal dialog freezes)."""
+        if self._session is not None and text_override is not None:
+            self._session.edited_text = text_override
+        text = (
+            text_override
+            if text_override is not None
+            else (self._session.display_text if self._session else "")
+        )
+        cleaned = text.strip()
+        adapter = self.active_destination()
+
+        def worker() -> None:
+            res = adapter.deliver(cleaned)
+
+            def finish() -> None:
+                self._finish_delivery(cleaned, res)
+                on_complete(res)
+
+            self._dispatch(finish)
+
+        threading.Thread(target=worker, name="utter-handoff", daemon=True).start()
+
+    def authorize_autopaste_async(
+        self,
+        on_complete: Callable[[bool, str], None],
+    ) -> None:
+        """Pre-authorize GNOME RemoteDesktop Auto-Paste off the GTK main thread."""
+        mgr = self.destination_manager
+        if mgr is None:
+            self._dispatch(lambda: on_complete(False, "Auto-Paste manager not configured."))
+            return
+
+        def worker() -> None:
+            ok, msg = mgr.portal_injector.ensure_authorized()
+            self._dispatch(lambda: on_complete(ok, msg))
+
+        threading.Thread(target=worker, name="utter-portal-auth", daemon=True).start()
 
     def copy_text(self, text: str) -> DeliveryResult:
         """Copy an arbitrary saved history transcript without changing app state."""
@@ -358,11 +414,13 @@ class UtterController:
             self.preload_engine()
 
     def shutdown(self) -> None:
-        """Release microphone, RAM audio buffers, and isolated worker process cleanly."""
+        """Release microphone, RAM audio buffers, portal sessions, and worker cleanly."""
         self._audio.stop()
         if self._session is not None:
             self._session.clear_audio()
             self._session = None
+        if self.destination_manager is not None:
+            self.destination_manager.close()
         self._engine.stop()
         self.sm.set_engine_state(EngineState.UNLOADED)
 
