@@ -1,0 +1,225 @@
+/* UTTER — "Quiet UTTER" GNOME Adwaita Dark Design Tokens
+ * Canonical spec: docs/design/utter_design_system.md
+ */
+
+@define-color utter_surface #1E1E22;
+@define-color utter_surface_container #2A2A30;
+@define-color utter_surface_high #34343C;
+@define-color utter_outline #36363E;
+@define-color utter_on_surface #F2F2F5;
+@define-color utter_on_surface_live #C8C8D0;
+@define-color utter_on_surface_variant #9A9AA5;
+@define-color utter_amber #F5A524;
+@define-color utter_amber_hover #FFB957;
+@define-color utter_on_amber #2A1800;
+@define-color utter_error #E5484D;
+@define-color utter_error_surface #3C2529;
+
+window.utter-window {
+  background-color: @utter_surface;
+  color: @utter_on_surface;
+}
+
+headerbar.utter-header {
+  background-color: @utter_surface;
+  box-shadow: none;
+  border-bottom: none;
+  min-height: 52px;
+  padding: 6px 14px;
+}
+
+.utter-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: @utter_on_surface;
+}
+
+button.utter-icon-btn {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 9999px;
+  background-color: @utter_surface_container;
+  color: @utter_on_surface_variant;
+  border: none;
+  box-shadow: none;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+button.utter-icon-btn:hover {
+  background-color: @utter_surface_high;
+  color: @utter_on_surface;
+}
+
+.utter-status-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: @utter_on_surface;
+}
+
+.utter-status-meta {
+  font-size: 12px;
+  font-weight: 500;
+  color: @utter_on_surface_variant;
+}
+
+.utter-mono {
+  font-family: "Adwaita Mono", "JetBrains Mono", monospace;
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: @utter_on_surface_variant;
+}
+
+.utter-status-dot {
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 9999px;
+  background-color: @utter_on_surface_variant;
+}
+
+.utter-status-dot.recording {
+  background-color: @utter_amber;
+}
+
+.utter-divider {
+  min-height: 1px;
+  background-color: @utter_outline;
+}
+
+.utter-transcript-card {
+  background-color: @utter_surface_container;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  padding: 16px 18px;
+  transition: border-color 120ms ease-out;
+}
+
+.utter-transcript-card.review-active {
+  border-color: @utter_amber;
+}
+
+textview.utter-transcript-view,
+textview.utter-transcript-view text {
+  background-color: transparent;
+  color: @utter_on_surface;
+  font-size: 16px;
+  line-height: 1.5;
+  caret-color: @utter_amber;
+}
+
+.utter-empty-hint-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: @utter_on_surface_variant;
+}
+
+.utter-empty-hint-icon {
+  color: @utter_on_surface_variant;
+  opacity: 0.7;
+}
+
+button.utter-primary-pill {
+  background-color: @utter_amber;
+  color: @utter_on_amber;
+  border-radius: 9999px;
+  padding: 10px 22px;
+  font-size: 14px;
+  font-weight: 600;
+  border: none;
+  box-shadow: none;
+  transition: background-color 120ms ease-out;
+}
+
+button.utter-primary-pill:hover {
+  background-color: @utter_amber_hover;
+}
+
+button.utter-primary-pill:disabled {
+  opacity: 0.45;
+}
+
+.utter-shortcut-badge {
+  font-family: "Adwaita Mono", "JetBrains Mono", monospace;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background-color: alpha(@utter_on_amber, 0.14);
+  color: @utter_on_amber;
+}
+
+button.utter-ghost-btn {
+  background-color: transparent;
+  color: @utter_on_surface_variant;
+  border-radius: 9999px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  border: none;
+  box-shadow: none;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+button.utter-ghost-btn:hover {
+  background-color: @utter_surface_container;
+  color: @utter_on_surface;
+}
+
+.utter-mode-chip {
+  background-color: @utter_surface_container;
+  color: @utter_on_surface_variant;
+  border-radius: 9999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.utter-word-count {
+  font-size: 12px;
+  font-weight: 500;
+  color: @utter_on_surface_variant;
+}
+
+.utter-error-banner {
+  background-color: @utter_error_surface;
+  border: 1px solid alpha(@utter_error, 0.35);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.utter-error-icon {
+  color: @utter_error;
+}
+
+.utter-error-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: @utter_on_surface;
+}
+
+.utter-error-detail {
+  font-size: 13px;
+  color: @utter_on_surface_variant;
+}
+
+button.utter-error-retry {
+  background-color: @utter_error;
+  color: #FFFFFF;
+  border-radius: 9999px;
+  padding: 7px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  border: none;
+}
+
+button.utter-error-secondary {
+  background-color: @utter_surface_high;
+  color: @utter_on_surface;
+  border-radius: 9999px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  border: none;
+}

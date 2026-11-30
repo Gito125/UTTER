@@ -22,27 +22,30 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--toggle",
         action="store_true",
-        help="Toggle recording in the running UTTER instance.",
+        help="Show UTTER and toggle recording in the running instance.",
     )
     parser.add_argument(
         "--show",
         action="store_true",
         help="Show and focus the UTTER window.",
     )
+    parser.add_argument(
+        "--background",
+        action="store_true",
+        help="Start quietly in the background and preload the speech model.",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
     parser = build_parser()
-    args = parser.parse_args(argv)
-    if args.toggle or args.show:
-        print(
-            f"{APP_NAME} UI is scheduled for Phase 2 (see docs/PROGRESS.md).",
-            file=sys.stderr,
-        )
-        return 0
-    parser.print_help()
-    return 0
+    # Handle --version / --help cleanly without initializing GTK
+    parser.parse_args(raw_argv)
+
+    from utter.app import run_gui
+
+    return run_gui(["utter", *raw_argv])
 
 
 if __name__ == "__main__":

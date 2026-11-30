@@ -68,14 +68,16 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 **Goal:** Working end-to-end local dictation app built directly to the "Quiet UTTER" GTK4 design.
 
 ### Deliverables
-- [ ] Pure-Python state machine + controller (`src/utter/core/`) with full unit test coverage
-- [ ] Framed stdio IPC protocol + supervising `EngineClient` (auto-restart, idle unload, retry from RAM buffer)
-- [ ] `utter-engine` worker with Silero VAD chunker and winning `EngineAdapter`
-- [ ] GStreamer + PipeWire audio capture + 48-bar live waveform widget
-- [ ] Main GTK4/libadwaita window: Idle, Recording + live partial text, Finalizing, Review (editable), Copied toast, Error banner
-- [ ] `Ctrl+Enter` Copy & Close, `Esc` Cancel/Hide, Discard, Record again
-- [ ] Full SRS error handling (no mic, mic busy, silence, missing model, OOM/crash, clipboard failure)
-- [ ] Unit, integration (mock engine), and headless UI tests passing
+- [x] Pure-Python state machine + session model + controller (`src/utter/core/`) with full unit test coverage
+- [x] XDG TOML settings (`src/utter/config/settings.py`) with 3 benchmark-selected model modes (Parakeet default + Whisper Small + Whisper Base)
+- [x] Framed stdio IPC protocol + supervising `EngineClient` (auto-restart, idle unload, retry from RAM buffer)
+- [x] `utter-engine` worker with Silero VAD chunker, `sherpa-onnx` + `faster-whisper` + `mock` adapters
+- [x] GStreamer + PipeWire audio capture + 48-bar live waveform widget (`src/utter/audio/`, `src/utter/ui/widgets/waveform.py`)
+- [x] Main "Quiet UTTER" GTK4/libadwaita window (`src/utter/ui/window.py`, `style.css`): Idle, Recording + live partial text, Finalizing, Review (editable), Copied toast, Error banner, plus Settings & History pages
+- [x] `Ctrl+Enter` Copy & Close (Wayland `wl-copy` + `Gdk.Clipboard` fallback), `Esc` Cancel/Hide, `Space` Record, `Ctrl+Q` Quit, single-instance `--toggle` / `--show` / `--background`
+- [x] Full SRS error handling (no mic, mic busy, silence, missing model, OOM/crash with RAM retry, clipboard failure)
+- [x] Unit, integration (real worker IPC + crash retry + 50-cycle stress test), live GTK4 Wayland UI test, and live Parakeet IPC smoke test (`1.12 s` stop-to-review) passing
+- [ ] User live desktop walkthrough & sign-off before merging `phase-2-core-loop` → `main`
 
 ### Exit Criteria
 - All PRD 0.1 acceptance criteria pass on APHELION.
