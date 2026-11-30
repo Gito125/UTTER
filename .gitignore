@@ -1,0 +1,43 @@
+# Python environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Local ML models & runtime caches (never commit weights)
+models/
+*.onnx
+*.bin
+*.gguf
+*.ggml
+*.pt
+*.pth
+*.safetensors
+.hf_cache/
+
+# Local voice samples & transient audio (privacy: never commit recordings)
+bench/samples/*.wav
+bench/samples/*.flac
+bench/samples/*.ogg
+bench/samples/*.mp3
+bench/samples/*.pcm
+bench/results/*.json
+*.wav
+*.pcm
+
+# Editor & OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store

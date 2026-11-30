@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "utter-engine"
+version = "0.1.0-dev"
+description = "Isolated local speech-to-text worker process for UTTER."
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "numpy>=1.26",
+    "soundfile>=0.12",
+    "psutil>=6.0",
+]
+
+[project.optional-dependencies]
+bench = [
+    "faster-whisper>=1.1",
+    "sherpa-onnx>=1.10",
+    "onnxruntime>=1.19",
+    "jiwer>=3.0",
+    "huggingface-hub>=0.25",
+]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+
+[project.scripts]
+utter-engine = "utter_engine.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/utter_engine"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
