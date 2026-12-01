@@ -128,6 +128,7 @@ class UtterSettings:
     destination: str = "clipboard"  # "clipboard" | "autopaste" | "tmux"
     paste_shortcut: str = "universal"  # "universal" | "ctrl_shift_v" | "ctrl_v"
     tmux_target: str = ""  # empty = auto-select active / coding-agent pane
+    auto_deliver_on_stop: bool = False  # opt-in: skip Review & paste/copy on stop (never Enter)
 
     @property
     def active_profile(self) -> ModelProfile:
@@ -164,6 +165,7 @@ class UtterSettings:
                 "destination": self.destination,
                 "paste_shortcut": self.paste_shortcut,
                 "tmux_target": self.tmux_target,
+                "auto_deliver_on_stop": self.auto_deliver_on_stop,
             },
         }
 
@@ -218,6 +220,12 @@ class UtterSettings:
             destination=dest,
             paste_shortcut=paste_sc,
             tmux_target=str(handoff.get("tmux_target", defaults.tmux_target)),
+            auto_deliver_on_stop=bool(
+                handoff.get(
+                    "auto_deliver_on_stop",
+                    handoff.get("auto_deliver_on_hold_release", defaults.auto_deliver_on_stop),
+                )
+            ),
         )
 
 

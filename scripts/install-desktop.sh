@@ -190,6 +190,15 @@ APP_DIR="$HOME/.local/share/applications"
 
 mkdir -p "$ICON_SCALABLE_DIR" "$ICON_SYMBOLIC_DIR" "$APP_DIR"
 
+# Remove any stale duplicate UTTER .desktop entries pointing to a moved/old repo path
+for old_desktop in "$APP_DIR"/*.desktop; do
+  [[ -f "$old_desktop" ]] || continue
+  [[ "$(basename "$old_desktop")" == "dev.utter.Utter.desktop" ]] && continue
+  if grep -q "ORACLE Voice Bridge/.venv/bin/utter" "$old_desktop" 2>/dev/null; then
+    rm -f "$old_desktop"
+  fi
+done
+
 cp "$REPO_DIR/data/icons/dev.utter.Utter.svg" "$ICON_SCALABLE_DIR/dev.utter.Utter.svg"
 cp "$REPO_DIR/data/icons/dev.utter.Utter-symbolic.svg" "$ICON_SYMBOLIC_DIR/dev.utter.Utter-symbolic.svg"
 

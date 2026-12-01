@@ -148,15 +148,105 @@ def test_destination_registry_and_settings_round_trip(tmp_path: Path) -> None:
         destination="autopaste",
         paste_shortcut="ctrl_shift_v",
         tmux_target="dev:0.1",
+        auto_deliver_on_stop=True,
     )
     save_settings(s, cfg_path)
     loaded = load_settings(cfg_path)
     assert loaded.destination == "autopaste"
     assert loaded.paste_shortcut == "ctrl_shift_v"
     assert loaded.tmux_target == "dev:0.1"
+    assert loaded.auto_deliver_on_stop is True
+    assert UtterSettings().auto_deliver_on_stop is False
+
+    # Legacy `auto_deliver_on_hold_release` key migrates cleanly
+    legacy = UtterSettings.from_dict({"handoff": {"auto_deliver_on_hold_release": True}})
+    assert legacy.auto_deliver_on_stop is True
 
     mgr = DestinationManager()
     assert mgr.resolve(UtterSettings(destination="clipboard")).name == "clipboard"
     assert mgr.resolve(UtterSettings(destination="autopaste")).name == "autopaste"
     assert mgr.resolve(UtterSettings(destination="tmux")).name == "tmux"
     mgr.close()
+
+
+def test_auto_deliver_on_stop_and_toggle_key_repeat_debounce() -> None:
+    from utter.core.controller import UtterController
+    from utter.core.state import AppState
+
+    class _Audio:
+        def __init__(self) -> None:
+            self._capturing = False
+
+        @property
+        def is_capturing(self) -> bool:
+            return self._capturing
+
+        def start(self, **_kwargs: Any) -> None:
+            self._capturing = True
+
+        def stop(self) -> None:
+            self._capturing = False
+
+    class _Engine:
+        is_running = True
+
+        def load_model(self, **_kwargs: Any) -> None:
+            pass
+
+        def start_session(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+        def send_pcm(self, _pcm: bytes) -> None:
+            pass
+
+        def end_session(self, _sid: str) -> None:
+            pass
+
+        def cancel_session(self, _sid: str) -> None:
+            pass
+
+        def schedule_idle_unload(self, _mins: int) -> None:
+            pass
+
+        def stop(self) -> None:
+            pass
+
+    notices: list[str] = []
+    ctrl = UtterController(
+        settings=UtterSettings(
+            recording_mode="toggle",
+            auto_deliver_on_stop=False,
+        ),
+        audio=_Audio(),
+        destination=_FakeClipboard(),
+        engine_client=_Engine(),  # type: ignore[arg-type]
+        save_config_fn=lambda _s: None,
+    )
+    ctrl.on_notice(notices.append)
+    assert ctrl.should_auto_deliver_review() is False
+
+    # Opt-in Auto-deliver on Stop works in Toggle mode as well as Hold mode
+    ctrl.settings.auto_deliver_on_stop = True
+    assert ctrl.should_auto_deliver_review() is True
+
+    def _state() -> AppState:
+        return ctrl.state
+
+    # Immediate key-repeat bounce on toggle_recording() does NOT stop an active recording
+    ctrl.toggle_recording()
+    assert _state() == AppState.RECORDING
+    ctrl.toggle_recording()  # Within 0.65s debounce -> ignored!
+    assert _state() == AppState.RECORDING
+
+    # After debounce window passes, toggle_recording() stops cleanly
+    ctrl._last_toggle_start_ts -= 1.0
+    ctrl.toggle_recording()
+    assert _state() == AppState.IDLE
+    assert notices and "No speech" in notices[-1]
+
+    # Quick tap in Hold mode (< 0.25 s) emits a clear Hold-mode hint
+    ctrl.settings.recording_mode = "hold"
+    ctrl.start_recording()
+    ctrl.stop_recording()
+    assert _state() == AppState.IDLE
+    assert notices and "Hold Super+Alt+Space" in notices[-1]

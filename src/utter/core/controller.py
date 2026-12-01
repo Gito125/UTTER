@@ -25,6 +25,7 @@ logger = logging.getLogger("utter.controller")
 MIN_AUDIO_DURATION_S = 0.25
 MIN_SPEECH_RMS_DBFS = -58.0
 MAX_RECORDING_DURATION_S = 1800.0  # 30-minute safety cap (~57 MB PCM RAM)
+TOGGLE_REPEAT_DEBOUNCE_S = 0.65  # Ignore accidental GNOME key-repeat bounce on Super+Alt+Space
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +94,7 @@ class UtterController:
         self._auto_recovery_attempted: bool = False
         self._max_duration_triggered: bool = False
         self._deferred_model_reload: bool = False
+        self._last_toggle_start_ts: float = 0.0
         self._engine_telemetry: EngineTelemetry = EngineTelemetry()
 
         self._transcript_listeners: list[TranscriptCallback] = []
@@ -242,10 +244,13 @@ class UtterController:
             )
 
     def toggle_recording(self) -> None:
-        """Toggle recording cleanly (for hotkey and primary pill button)."""
+        """Toggle recording cleanly with key-repeat bounce protection."""
         if self.sm.state in (AppState.IDLE, AppState.REVIEW, AppState.COPIED, AppState.ERROR):
+            self._last_toggle_start_ts = time.monotonic()
             self.start_recording()
         elif self.sm.state == AppState.RECORDING:
+            if (time.monotonic() - self._last_toggle_start_ts) < TOGGLE_REPEAT_DEBOUNCE_S:
+                return
             self.stop_recording()
 
     def start_recording(self) -> None:
@@ -358,7 +363,13 @@ class UtterController:
             self.sm.transition(AppState.IDLE)
             self._sync_idle_timer()
             self._apply_deferred_model_reload_if_needed()
-            self._emit_notice("No speech detected — try speaking closer to the microphone.")
+            if duration < MIN_AUDIO_DURATION_S and self.settings.recording_mode == "hold":
+                self._emit_notice(
+                    f"Hold {self.settings.shortcut} while speaking, then release "
+                    "(or switch to Toggle mode)."
+                )
+            else:
+                self._emit_notice("No speech detected — try speaking closer to the microphone.")
             return
 
         self.sm.transition(AppState.FINALIZING)
@@ -474,6 +485,10 @@ class UtterController:
         if self.destination_manager is not None:
             return self.destination_manager.resolve(self.settings)
         return self._destination
+
+    def should_auto_deliver_review(self) -> bool:
+        """Return True if opt-in auto-delivery on stop is enabled (skips Review, never Enter)."""
+        return bool(self.settings.auto_deliver_on_stop)
 
     def _finish_delivery(self, cleaned: str, result: DeliveryResult) -> DeliveryResult:
         if result.ok:

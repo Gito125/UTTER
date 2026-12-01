@@ -35,6 +35,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Start quietly in the background and preload the speech model.",
     )
     parser.add_argument(
+        "--quit",
+        action="store_true",
+        help="Cleanly quit a running UTTER instance and exit.",
+    )
+    parser.add_argument(
         "--install-shortcut",
         action="store_true",
         help="Register UTTER's global Super+Alt+Space toggle shortcut in GNOME and exit.",

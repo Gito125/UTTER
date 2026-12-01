@@ -86,6 +86,8 @@ class UtterWindow(Adw.ApplicationWindow):
         self._timer_source_id: int | None = None
         self._caret_source_id: int | None = None
         self._copy_hide_source_id: int | None = None
+        self._auto_deliver_source_id: int | None = None
+        self._active_toast: Adw.Toast | None = None
         self._caret_visible = True
         self._mic_devices: list[AudioDevice] = []
         self._tmux_panes: list[TmuxPane] = []
@@ -143,11 +145,17 @@ class UtterWindow(Adw.ApplicationWindow):
         self._stop_timer()
         self._stop_caret_blink()
         self._cancel_copy_hide_timer()
+        self._cancel_auto_deliver_timer()
 
     def _cancel_copy_hide_timer(self) -> None:
         if self._copy_hide_source_id is not None:
             GLib.source_remove(self._copy_hide_source_id)
             self._copy_hide_source_id = None
+
+    def _cancel_auto_deliver_timer(self) -> None:
+        if self._auto_deliver_source_id is not None:
+            GLib.source_remove(self._auto_deliver_source_id)
+            self._auto_deliver_source_id = None
 
     def _on_nav_popped(self, _nav: Adw.NavigationView, page: Adw.NavigationPage) -> None:
         if page.get_title() == "Settings":
@@ -585,7 +593,7 @@ class UtterWindow(Adw.ApplicationWindow):
 
         mode_row = Adw.ActionRow(
             title="Mode",
-            subtitle="Toggle press-to-start/stop or press-and-hold",
+            subtitle="Toggle (recommended on GNOME) or portal Hold",
         )
         mode_group = Adw.ToggleGroup()
         mode_group.add(Adw.Toggle(name="toggle", label="Toggle"))
@@ -702,6 +710,14 @@ class UtterWindow(Adw.ApplicationWindow):
         grant_btn.connect("clicked", self._on_grant_autopaste_clicked)
         portal_row.add_suffix(grant_btn)
         handoff_group.add(portal_row)
+
+        auto_deliver_row = self._make_switch_row(
+            "Auto-deliver on Stop",
+            cfg.auto_deliver_on_stop,
+            "auto_deliver_on_stop",
+            subtitle="Skip Review and immediately paste/copy after stopping (never presses Enter)",
+        )
+        handoff_group.add(auto_deliver_row)
         pref_page.add(handoff_group)
 
         # Group 3: Speech engine (3 benchmark-selected modes + live status & cache telemetry)
@@ -1026,8 +1042,17 @@ class UtterWindow(Adw.ApplicationWindow):
 
         self._controller.authorize_autopaste_async(done)
 
-    def _make_switch_row(self, title: str, active: bool, attr_name: str) -> Adw.SwitchRow:
-        row = Adw.SwitchRow(title=title)
+    def _make_switch_row(
+        self,
+        title: str,
+        active: bool,
+        attr_name: str,
+        *,
+        subtitle: str = "",
+    ) -> Adw.SwitchRow:
+        row = Adw.SwitchRow(title=title, subtitle=subtitle) if subtitle else Adw.SwitchRow(
+            title=title
+        )
         row.set_active(active)
         row.connect(
             "notify::active",
@@ -1061,6 +1086,25 @@ class UtterWindow(Adw.ApplicationWindow):
             self._controller.update_settings(reload_model_if_changed=False)
             if self._on_mode_changed_cb is not None:
                 self._on_mode_changed_cb()
+            self._sync_shortcut_row_status()
+
+    def _sync_shortcut_row_status(self) -> None:
+        if self._shortcut_btn is None or self._shortcut_row is None:
+            return
+        sc_status, sc_detail = gnome_shortcut_status()
+        self._shortcut_btn.set_label(
+            {
+                "installed": "Enabled ✓",
+                "broken": "Repair",
+                "missing": "Enable",
+            }[sc_status]
+        )
+        self._shortcut_row.set_subtitle(
+            "Shortcut target is missing or moved — click Repair"
+            if sc_status == "broken"
+            else "Toggle UTTER from anywhere on GNOME Wayland"
+        )
+        self._shortcut_btn.set_tooltip_text(sc_detail if sc_status == "broken" else "")
 
     def _on_model_selected(self, row: Adw.ComboRow, _pspec: Any) -> None:
         if self._updating_settings_ui:
@@ -1298,6 +1342,8 @@ class UtterWindow(Adw.ApplicationWindow):
         self._stop_caret_blink()
         if state != AppState.COPIED:
             self._cancel_copy_hide_timer()
+        if state != AppState.REVIEW:
+            self._cancel_auto_deliver_timer()
         self._error_box.set_visible(state == AppState.ERROR)
 
         for cls in ("recording-active", "finalizing-active", "review-active"):
@@ -1403,6 +1449,9 @@ class UtterWindow(Adw.ApplicationWindow):
             self._footer_stack.set_visible(True)
             self._footer_stack.set_visible_child_name("review")
             self._text_view.grab_focus()
+            if self._controller.should_auto_deliver_review() and self.get_editor_text().strip():
+                self._cancel_auto_deliver_timer()
+                self._auto_deliver_source_id = GLib.idle_add(self._auto_deliver_if_in_review)
 
         elif state == AppState.COPIED:
             self._status_row.set_visible(False)
@@ -1518,6 +1567,16 @@ class UtterWindow(Adw.ApplicationWindow):
         noun = "word" if count == 1 else "words"
         self._word_count_label.set_text(f"{count} {noun}")
 
+    def _auto_deliver_if_in_review(self) -> bool:
+        self._auto_deliver_source_id = None
+        if (
+            self._controller.state == AppState.REVIEW
+            and self._controller.should_auto_deliver_review()
+            and self.get_editor_text().strip()
+        ):
+            self._do_copy_and_close()
+        return False
+
     def _schedule_copy_hide(self, delay_ms: int) -> None:
         self._cancel_copy_hide_timer()
         self._copy_hide_source_id = GLib.timeout_add(delay_ms, self._finish_copy_hide)
@@ -1567,8 +1626,12 @@ class UtterWindow(Adw.ApplicationWindow):
             self._controller.start_recording()
 
     def show_toast(self, message: str) -> None:
+        if self._active_toast is not None:
+            self._active_toast.dismiss()
         toast = Adw.Toast.new(message)
+        toast.set_use_markup(False)
         toast.set_timeout(2)
+        self._active_toast = toast
         self._toast_overlay.add_toast(toast)
 
     def _start_timer(self) -> None:

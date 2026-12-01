@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from utter.system.autostart import is_autostart_enabled, set_autostart
 from utter.system.shortcuts import (
+    HoldKeyDebouncer,
     format_gsettings_string_list,
     parse_gsettings_string_list,
     to_gnome_binding,
@@ -42,3 +44,56 @@ def test_autostart_desktop_toggle(tmp_path: Path) -> None:
     ok2, _msg2 = set_autostart(False, config_home=tmp_path)
     assert ok2 is True
     assert is_autostart_enabled(tmp_path) is False
+
+
+def test_hold_key_debouncer_absorbs_repeat_flicker_and_initial_pulse() -> None:
+    now = 0.0
+    events: list[str] = []
+    pending: dict[int, tuple[int, Callable[[], bool]]] = {}
+    next_id = 1
+
+    def schedule(delay_ms: int, cb: Callable[[], bool]) -> int:
+        nonlocal next_id
+        tid = next_id
+        next_id += 1
+        pending[tid] = (delay_ms, cb)
+        return tid
+
+    def cancel(tid: int) -> None:
+        pending.pop(tid, None)
+
+    deb = HoldKeyDebouncer(
+        on_press=lambda: events.append("press"),
+        on_release=lambda: events.append("release"),
+        schedule_fn=schedule,
+        cancel_fn=cancel,
+        clock_fn=lambda: now,
+    )
+
+    # 1. Initial press followed by immediate 2ms compositor pulse -> uses 620ms window
+    deb.handle_activated()
+    assert events == ["press"]
+    now += 0.002
+    deb.handle_deactivated()
+    assert len(pending) == 1
+    first_delay = next(iter(pending.values()))[0]
+    assert first_delay == 620
+
+    # 2. Key-repeat kicks in at 500ms and flickers every 30ms -> zero spurious press/release!
+    now = 0.500
+    for _ in range(15):
+        deb.handle_activated()
+        now += 0.005
+        deb.handle_deactivated()
+        now += 0.025
+    assert events == ["press"]
+    assert deb.is_held is True
+    assert len(pending) == 1
+    assert next(iter(pending.values()))[0] == 180
+
+    # 3. Real release: timer expires without another Activated -> single clean release!
+    _delay, cb = next(iter(pending.values()))
+    pending.clear()
+    cb()
+    assert events == ["press", "release"]
+    assert deb.is_held is False

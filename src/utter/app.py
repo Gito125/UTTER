@@ -22,6 +22,7 @@ from utter.destinations.clipboard import ClipboardDestination  # noqa: E402
 from utter.destinations.registry import DestinationManager  # noqa: E402
 from utter.system.shortcuts import (  # noqa: E402
     PortalHoldShortcut,
+    cleanup_stale_utter_shortcuts,
     install_gnome_shortcut,
     is_gnome_shortcut_installed,
     remove_gnome_shortcut,
@@ -75,7 +76,6 @@ class UtterApplication(Adw.Application):
         self._window: UtterWindow | None = None
         self._controller: UtterController | None = None
         self._portal_hold: PortalHoldShortcut | None = None
-        self._had_gnome_toggle_before_hold = False
         self._background_held = False
 
         self.add_main_option(
@@ -100,6 +100,14 @@ class UtterApplication(Adw.Application):
             GLib.OptionFlags.NONE,
             GLib.OptionArg.NONE,
             "Start quietly in the background with model preloading",
+            None,
+        )
+        self.add_main_option(
+            "quit",
+            ord("q"),
+            GLib.OptionFlags.NONE,
+            GLib.OptionArg.NONE,
+            "Cleanly quit the running UTTER instance",
             None,
         )
 
@@ -131,38 +139,46 @@ class UtterApplication(Adw.Application):
         self.sync_hold_shortcut()
 
     def sync_hold_shortcut(self) -> None:
-        """Start or stop XDG GlobalShortcuts Hold mode without colliding with Toggle binding."""
+        """Start or stop XDG GlobalShortcuts Hold mode and keep Toggle shortcut in sync."""
         if self._controller is None:
             return
         if self._controller.settings.recording_mode == "hold":
+            cleanup_stale_utter_shortcuts()
             if is_gnome_shortcut_installed():
                 # Avoid GNOME custom toggle shortcut stealing the exact same Super+Alt+Space chord
-                self._had_gnome_toggle_before_hold = True
                 remove_gnome_shortcut()
             if self._portal_hold is None:
                 self._portal_hold = PortalHoldShortcut(
                     on_press=self._on_portal_hold_press,
                     on_release=self._on_portal_hold_release,
+                    on_status=self._on_portal_hold_status,
                     shortcut=self._controller.settings.shortcut,
                 )
-            self._portal_hold.start()
+            ok = self._portal_hold.start()
+            if not ok:
+                self._controller.notify(
+                    "Hold mode portal unavailable — switch to Toggle mode for Super+Alt+Space."
+                )
         else:
             if self._portal_hold is not None:
                 self._portal_hold.stop()
                 self._portal_hold = None
-            if self._had_gnome_toggle_before_hold:
-                self._had_gnome_toggle_before_hold = False
+            if not is_gnome_shortcut_installed():
                 install_gnome_shortcut(self._controller.settings.shortcut)
 
+    def _on_portal_hold_status(self, _ok: bool, message: str) -> None:
+        if self._controller is not None:
+            self._controller.notify(message)
+
     def _on_portal_hold_press(self) -> None:
-        if self._controller is None:
+        if self._controller is None or self._controller.state == AppState.RECORDING:
             return
         win = self._ensure_window()
         win.present()
         self._controller.start_recording()
 
     def _on_portal_hold_release(self) -> None:
-        if self._controller is not None:
+        if self._controller is not None and self._controller.state == AppState.RECORDING:
             self._controller.stop_recording()
 
     def _ensure_window(self) -> UtterWindow:
@@ -216,6 +232,10 @@ class UtterApplication(Adw.Application):
 
     def do_command_line(self, command_line: Gio.ApplicationCommandLine) -> int:
         opts = command_line.get_options_dict()
+        if opts.contains("quit"):
+            self._quit_cleanly()
+            return 0
+
         toggle = opts.contains("toggle")
         show = opts.contains("show")
         background = opts.contains("background")
