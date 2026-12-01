@@ -47,19 +47,56 @@ SHERPA_MODELS: dict[str, SherpaModelSpec] = {
 }
 
 
-def ensure_sherpa_model(spec: SherpaModelSpec, models_dir: Path) -> Path:
-    """Download and extract a sherpa-onnx model archive if not already present."""
+def is_sherpa_model_complete(spec: SherpaModelSpec, models_dir: Path) -> bool:
+    """Return True only when all required ONNX files and tokens.txt exist and are non-empty."""
     target_dir = models_dir / spec.extracted_dir
-    if target_dir.exists() and any(target_dir.glob("*.onnx")):
+    if not target_dir.is_dir():
+        return False
+    tokens = target_dir / "tokens.txt"
+    if not tokens.is_file() or tokens.stat().st_size == 0:
+        return False
+    required_stems = (
+        ("encoder", "decoder", "joiner")
+        if spec.kind == "transducer"
+        else ("preprocess", "encode", "uncached_decode", "cached_decode")
+    )
+    for stem in required_stems:
+        matches = [
+            p
+            for p in target_dir.glob(f"*{stem}*.onnx")
+            if p.is_file() and p.stat().st_size > 0
+        ]
+        if not matches:
+            return False
+    return True
+
+
+def ensure_sherpa_model(spec: SherpaModelSpec, models_dir: Path) -> Path:
+    """Download and extract a sherpa-onnx model archive atomically if not already present."""
+    target_dir = models_dir / spec.extracted_dir
+    if is_sherpa_model_complete(spec, models_dir):
         return target_dir
 
     models_dir.mkdir(parents=True, exist_ok=True)
     archive_path = models_dir / f"{spec.extracted_dir}.tar.bz2"
-    if not archive_path.exists():
-        urllib.request.urlretrieve(spec.url, archive_path)
+    part_path = models_dir / f"{spec.extracted_dir}.tar.bz2.part"
 
-    with tarfile.open(archive_path, "r:bz2") as tar:
-        tar.extractall(models_dir, filter="data")
+    if not archive_path.exists():
+        part_path.unlink(missing_ok=True)
+        try:
+            urllib.request.urlretrieve(spec.url, part_path)
+            part_path.replace(archive_path)
+        except Exception:
+            part_path.unlink(missing_ok=True)
+            raise
+
+    try:
+        with tarfile.open(archive_path, "r:bz2") as tar:
+            tar.extractall(models_dir, filter="data")
+    except (tarfile.TarError, EOFError, OSError):
+        # Remove corrupt/partial archive so the next attempt downloads cleanly
+        archive_path.unlink(missing_ok=True)
+        raise
 
     archive_path.unlink(missing_ok=True)
     return target_dir

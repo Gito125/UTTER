@@ -289,10 +289,12 @@ class EngineServer:
             speech_pad_ms=300,
         )
 
-        # If buffer grew past max_speech_s without a pause, flush the whole buffer cleanly
+        # Trim excess leading silence so VAD doesn't re-scan 18s of empty audio or clip word onset
         if not chunks:
-            if total_samples >= max_samples:
-                sess.pending_pcm.clear()
+            keep_samples = SAMPLE_RATE  # keep trailing 1.0 s for word onset safety
+            if total_samples > 3 * SAMPLE_RATE:
+                trim_bytes = (total_samples - keep_samples) * 2
+                del sess.pending_pcm[:trim_bytes]
             return
 
         # Commit every chunk that ended cleanly before the trailing silence window

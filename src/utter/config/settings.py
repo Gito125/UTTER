@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import contextlib
+import logging
 import os
+import shutil
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import tomli_w
+
+logger = logging.getLogger("utter.settings")
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,13 +222,20 @@ class UtterSettings:
 
 
 def load_settings(path: Path | None = None) -> UtterSettings:
-    """Load UTTER settings from TOML, falling back cleanly to defaults."""
+    """Load UTTER settings from TOML, falling back cleanly to defaults if corrupt."""
     cfg_path = path or default_config_path()
     if not cfg_path.exists():
         return UtterSettings()
-    with cfg_path.open("rb") as f:
-        data = tomllib.load(f)
-    return UtterSettings.from_dict(data)
+    try:
+        with cfg_path.open("rb") as f:
+            data = tomllib.load(f)
+        return UtterSettings.from_dict(data)
+    except (OSError, tomllib.TOMLDecodeError, ValueError, TypeError) as exc:
+        logger.warning("Failed to parse settings at %s (%s); using defaults.", cfg_path, exc)
+        backup = cfg_path.with_suffix(".toml.corrupt")
+        with contextlib.suppress(OSError):
+            shutil.copy2(cfg_path, backup)
+        return UtterSettings()
 
 
 def save_settings(settings: UtterSettings, path: Path | None = None) -> Path:

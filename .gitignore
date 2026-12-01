@@ -37,3 +37,8 @@ bench/results/
 *.swo
 *~
 .DS_Store
+
+# Local scratch & audit reports (never tracked by git)
+TMP/
+tmp/
+Temp/

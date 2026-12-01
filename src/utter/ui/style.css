@@ -171,10 +171,33 @@ button.utter-icon-btn:focus-visible {
   animation: utter-pulse-dot 1.2s ease-in-out infinite;
 }
 
+.utter-status-dot.error {
+  background-color: var(--utter-error);
+}
+
 .utter-status-dot.recording {
   background-color: var(--utter-amber);
   box-shadow: 0 0 8px color-mix(in srgb, var(--utter-amber) 55%, transparent);
   animation: utter-pulse-dot 1.5s ease-in-out infinite;
+}
+
+.utter-engine-status-badge {
+  font-family: "Adwaita Mono", "JetBrains Mono", monospace;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--utter-on-surface-variant);
+}
+
+.utter-engine-status-badge.ready {
+  color: #34D399;
+}
+
+.utter-engine-status-badge.loading {
+  color: var(--utter-amber);
+}
+
+.utter-engine-status-badge.error {
+  color: var(--utter-error);
 }
 
 .utter-divider {

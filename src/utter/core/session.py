@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -28,13 +29,21 @@ class DictationSession:
     started_at: float = field(default_factory=time.monotonic)
     stopped_at: float | None = None
     sample_rate: int = 16000
+    _audio_lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def append_pcm(self, chunk: bytes) -> None:
-        self.pcm_buffer.extend(chunk)
+        with self._audio_lock:
+            self.pcm_buffer.extend(chunk)
+
+    def snapshot_pcm(self) -> bytes:
+        """Return a thread-safe copy of the buffered PCM audio."""
+        with self._audio_lock:
+            return bytes(self.pcm_buffer)
 
     def clear_audio(self) -> None:
         """Release transient microphone PCM bytes from RAM immediately."""
-        self.pcm_buffer.clear()
+        with self._audio_lock:
+            self.pcm_buffer.clear()
 
     def apply_partial(self, text: str) -> None:
         """Promote previous live chunk to committed and store the newest chunk as live."""
@@ -72,7 +81,8 @@ class DictationSession:
     @property
     def audio_duration_s(self) -> float:
         # 16-bit mono PCM = 2 bytes per sample
-        samples = len(self.pcm_buffer) // 2
+        with self._audio_lock:
+            samples = len(self.pcm_buffer) // 2
         return samples / float(self.sample_rate) if self.sample_rate > 0 else 0.0
 
     @property

@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+import tarfile
+from pathlib import Path
+
 import numpy as np
 import pytest
 
 from utter_engine.adapters.base import EngineAdapter, TranscriptionResult, WordTiming
 from utter_engine.adapters.faster_whisper_adapter import FasterWhisperAdapter
-from utter_engine.adapters.sherpa_onnx_adapter import SHERPA_MODELS, SherpaOnnxAdapter
+from utter_engine.adapters.sherpa_onnx_adapter import (
+    SHERPA_MODELS,
+    SherpaOnnxAdapter,
+    ensure_sherpa_model,
+    is_sherpa_model_complete,
+)
 from utter_engine.vad import split_speech_chunks
 
 
@@ -53,3 +61,24 @@ def test_word_timing_defaults() -> None:
     w = WordTiming(word="UTTER")
     assert w.word == "UTTER"
     assert w.probability is None
+
+
+def test_sherpa_completeness_and_corrupt_archive_cleanup(tmp_path: Path) -> None:
+    spec = SHERPA_MODELS["parakeet-tdt-0.6b-v2-int8"]
+    assert is_sherpa_model_complete(spec, tmp_path) is False
+
+    # Partial archive left on disk should fail cleanly AND be unlinked so retries work
+    corrupt_archive = tmp_path / f"{spec.extracted_dir}.tar.bz2"
+    corrupt_archive.write_bytes(b"not a valid bz2 tar archive")
+    with pytest.raises((tarfile.TarError, EOFError, OSError)):
+        ensure_sherpa_model(spec, tmp_path)
+    assert not corrupt_archive.exists()
+
+    # Complete extracted model passes validation
+    target = tmp_path / spec.extracted_dir
+    target.mkdir(parents=True)
+    (target / "tokens.txt").write_text("a\n", encoding="utf-8")
+    (target / "encoder.int8.onnx").write_bytes(b"e")
+    (target / "decoder.int8.onnx").write_bytes(b"d")
+    (target / "joiner.int8.onnx").write_bytes(b"j")
+    assert is_sherpa_model_complete(spec, tmp_path) is True

@@ -18,6 +18,7 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 | Phase 3 | UI Overhaul, Polish & Accessibility | `phase-3-polish` | ✅ Complete (merged to `main`) |
 | Phase 4 | Workflow & Power Features (v0.2) | `phase-4-workflow` | ✅ Complete (merged to `main`) |
 | Phase 5 | Agent Handoff (v0.3) | `phase-5-agent-handoff` | ✅ Complete (merged to `main`) |
+| Fine-Tuning | Reliability, Smart Mic, Clean RAM & Launcher Polish | `fine-tuning` | 🚧 Implemented (awaiting final test/lint run & sign-off) |
 | Phase 6+ | Future / Opt-in Cloud & AI Polish | `phase-6-future` | 📋 Backlog |
 
 ---
@@ -142,6 +143,23 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 
 ### Exit Criteria
 - One-keypress confirmed handoff to `agy`; nothing is ever auto-submitted.
+
+---
+
+## Fine-Tuning Pass — Reliability, Smart Mic, Clean RAM & Launcher Polish
+
+**Branch:** `fine-tuning`  
+**Goal:** Eliminate every daily-use reliability bug, race condition, mic dropout, RAM retention leak, and repo-move launcher break discovered during real APHELION usage and deep code audit.
+
+### Deliverables
+- [x] **Idle-Unload & `model_not_loaded` Recovery:** Explicit `on_idle_unload` controller notification, blocked blank worker boot in `start_session()`, automatic single-shot reload+replay on `model_not_loaded`, and generation-tracked non-blocking `EngineClient` writer queue + background process reaper
+- [x] **Cold-Start Live Streaming:** Seamless mid-recording VAD stream attach when a model finishes loading after recording started, plus live `"Listening · loading model…"` / `"Loading speech model…"` status cues
+- [x] **Smart Microphone Ranking & Zero-Error Fallback:** `Auto (Best Available)` default ranking USB/Wired > Built-in Wideband > Bluetooth HFP while filtering `.monitor`/virtual sources, pre-flight & runtime `target not found` fallback with non-blocking toast, honest `(Disconnected)` Settings display, and `GStreamerAudioCapture` deadlock + thread-race fixes
+- [x] **Clean RAM Model Switching & Live Settings Feedback:** Full worker restart on every model switch, `src/utter/config/models.py` on-disk cache detector (`Cached locally` vs `Downloads on first use`), live Settings `Worker status` row (`Ready (1.4 s, 680 MB)` / `Loading…` / `Standby`), and immediate idle-timer reschedule/cancel on Settings change
+- [x] **Self-Healing Installer & Stable Launcher:** Upgraded `scripts/install-desktop.sh` with `.venv` / `engine/.venv` move detection, `--repair` auto-rebuild, stable `~/.local/bin/utter` wrapper, and unified `.desktop` + GNOME shortcut + autostart sync; `gnome_shortcut_status()` detects stale shortcut targets
+- [x] **UI/UX, Auto-Paste, Text Cleanup & Resilience Polish:** Safe copy-hide timer, modifier/subpage shortcut guards, auto-pop to Main on `RECORDING`, stop-mic on window close or engine error, Auto-Paste post-suspend session retry, single-pass vocabulary regex + lowercase-preserving `spoken_commands`, word-boundary doubtful underlines, rotating logs, corrupt `config.toml` fallback, `HistoryStore.trim()`, and 30-minute safety cap
+- [x] **Regression Tests Added:** Unit, integration, engine, and live GTK4 UI regression tests covering idle unload, cold-start attach, RAM-clean worker restart, mic ranking/fallback, cache detection, corrupt settings, and text/UI edge cases
+- [ ] **Verification Gate & Desktop Sync:** Run `pytest`, `ruff`, `mypy`, and `./scripts/install-desktop.sh` on APHELION and confirm live desktop sign-off before merging `fine-tuning` → `main`
 
 ---
 

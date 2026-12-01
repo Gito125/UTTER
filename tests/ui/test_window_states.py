@@ -10,7 +10,7 @@ import pytest
 
 from utter.config.history import HistoryStore
 from utter.config.settings import UtterSettings
-from utter.core.controller import UtterController
+from utter.core.controller import EngineTelemetry, UtterController
 from utter.core.session import DictationSession, WordConfidence
 from utter.core.state import AppState, EngineState, ErrorInfo
 from utter.destinations.base import DeliveryResult
@@ -133,13 +133,14 @@ def test_window_renders_all_six_states_and_subpages(tmp_path: Path) -> None:
     assert win._spinner.get_visible() is True
     assert win._stop_btn.get_sensitive() is False
 
-    # 4. REVIEW (with doubtful-word underline tag applied)
+    # 4. REVIEW (with word-boundary doubtful-word underline tag applied)
     ctrl.sm.transition(AppState.REVIEW)
     assert ctrl._session is not None
     ctrl._session.set_final(
         "Refactor the pipewiresrc capture module.",
         words=[
             WordConfidence(word="Refactor", probability=0.98),
+            WordConfidence(word="in", probability=0.35),
             WordConfidence(word="pipewiresrc", probability=0.41),
         ],
     )
@@ -151,6 +152,8 @@ def test_window_renders_all_six_states_and_subpages(tmp_path: Path) -> None:
     assert win._footer_stack.get_visible_child_name() == "review"
     doubt_iter = win._text_buffer.get_iter_at_offset(14)
     assert doubt_iter.has_tag(win._tag_doubtful)
+    # "in" must NOT falsely underline inside other words (word-boundary match)
+    assert not win._text_buffer.get_iter_at_offset(0).has_tag(win._tag_doubtful)
 
     # Phase 5: Review destination chip switches destination & primary button label live
     assert win._copy_btn_label.get_text() == "Copy & Close"
@@ -180,17 +183,33 @@ def test_window_renders_all_six_states_and_subpages(tmp_path: Path) -> None:
     assert win._error_box.get_visible() is True
     assert win._error_title.get_text() == "Microphone is busy"
 
-    # 7. Settings (interactive Vocabulary add/remove) & live History page push/pop
+    # 7. Settings (live worker telemetry + interactive Vocabulary add/remove) & History push/pop
     win._open_settings()
     assert win._nav_view.get_visible_page().get_title() == "Settings"
+    assert win._engine_status_label is not None
+
+    ctrl._engine_telemetry = EngineTelemetry(
+        engine="sherpa-onnx",
+        model="parakeet-tdt-0.6b-v2-int8",
+        profile_key="parakeet-default",
+        load_ms=1400,
+        rss_mb=680.0,
+    )
+    ctrl._emit_telemetry()
+    assert win._engine_status_label.get_text() == "Ready (1.4 s, 680 MB)"
+
     assert win._vocab_entry is not None
     win._vocab_entry.set_text("atta => UTTER")
     win._on_add_vocab_clicked()
     assert "atta => UTTER" in ctrl.settings.vocabulary
     win._on_remove_vocab_term("atta => UTTER")
     assert "atta => UTTER" not in ctrl.settings.vocabulary
-    win._nav_view.pop()
+
+    # Starting recording while Settings is open must pop back to the Main page
+    ctrl.sm.transition(AppState.IDLE)
+    ctrl.sm.transition(AppState.RECORDING)
     assert win._nav_view.get_visible_page() == win._main_page
+    ctrl.sm.transition(AppState.IDLE)
 
     win._open_history()
     assert win._nav_view.get_visible_page().get_title() == "History"
