@@ -96,6 +96,15 @@ class PortalRemoteDesktopInjector:
         except OSError:
             pass
 
+    def has_saved_token(self) -> bool:
+        """Return True if a persisted GNOME RemoteDesktop restore token exists on disk."""
+        return bool(self._load_token())
+
+    @property
+    def is_authorized(self) -> bool:
+        with self._lock:
+            return self._session_handle is not None and self._bus is not None
+
     def ensure_authorized(self) -> tuple[bool, str]:
         with self._lock:
             if self._session_handle is not None and self._bus is not None:
@@ -220,35 +229,47 @@ class PortalRemoteDesktopInjector:
             self._session_handle = None
             return False, f"GNOME RemoteDesktop portal unavailable: {exc}"
 
+    def _send_chord_locked(self, chord: tuple[int, ...]) -> tuple[bool, str]:
+        assert self._bus is not None and self._session_handle is not None
+        from gi.repository import Gio, GLib
+
+        for keycode, state in build_key_events(chord):
+            self._bus.call_sync(
+                "org.freedesktop.portal.Desktop",
+                "/org/freedesktop/portal/desktop",
+                "org.freedesktop.portal.RemoteDesktop",
+                "NotifyKeyboardKeycode",
+                GLib.Variant(
+                    "(oa{sv}iu)",
+                    (self._session_handle, {}, int(keycode), int(state)),
+                ),
+                None,
+                Gio.DBusCallFlags.NONE,
+                3000,
+                None,
+            )
+            time.sleep(0.015)
+        return True, "Pasted into active window"
+
     def send_chord(self, chord: tuple[int, ...]) -> tuple[bool, str]:
         ok, msg = self.ensure_authorized()
         if not ok:
             return False, msg
         with self._lock:
-            assert self._bus is not None and self._session_handle is not None
             try:
-                from gi.repository import Gio, GLib
-
-                for keycode, state in build_key_events(chord):
-                    self._bus.call_sync(
-                        "org.freedesktop.portal.Desktop",
-                        "/org/freedesktop/portal/desktop",
-                        "org.freedesktop.portal.RemoteDesktop",
-                        "NotifyKeyboardKeycode",
-                        GLib.Variant(
-                            "(oa{sv}iu)",
-                            (self._session_handle, {}, int(keycode), int(state)),
-                        ),
-                        None,
-                        Gio.DBusCallFlags.NONE,
-                        3000,
-                        None,
-                    )
-                    time.sleep(0.015)
-                return True, "Pasted into active window"
-            except Exception as exc:
+                return self._send_chord_locked(chord)
+            except Exception as first_exc:
+                # Compositor may have invalidated the session after lock/suspend; reopen once!
+                logger.info("Portal chord failed (%s); re-opening session once.", first_exc)
                 self._session_handle = None
-                return False, f"Portal key injection failed: {exc}"
+                re_ok, re_msg = self._open_session_locked()
+                if not re_ok:
+                    return False, f"Portal key injection failed: {re_msg}"
+                try:
+                    return self._send_chord_locked(chord)
+                except Exception as exc:
+                    self._session_handle = None
+                    return False, f"Portal key injection failed: {exc}"
 
     def close(self) -> None:
         with self._lock:

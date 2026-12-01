@@ -100,6 +100,10 @@ def _state(ctrl: UtterController) -> AppState:
     return ctrl.state
 
 
+def _engine_state(ctrl: UtterController) -> EngineState:
+    return ctrl.engine_state
+
+
 def wait_until(predicate: Any, timeout_s: float = 5.0) -> bool:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
@@ -288,5 +292,203 @@ def test_50_consecutive_sessions_reliability_stress(mock_profile_registered: Any
         assert audio.start_count == 50
         assert audio.stop_count == 50
         assert dest.delivered is not None and len(dest.delivered) == 50
+    finally:
+        ctrl.shutdown()
+
+
+@pytest.mark.skipif(not ENGINE_BIN.exists(), reason="engine/.venv not installed")
+def test_idle_unload_notifies_controller_and_next_recording_succeeds(
+    mock_profile_registered: Any,
+) -> None:
+    """Regression test for BUG-01: idle unload must not leave engine_state stuck READY."""
+    del mock_profile_registered
+    audio = FakeAudioCapture()
+    dest = FakeDestination()
+    lock = threading.Lock()
+    ctrl = UtterController(
+        settings=UtterSettings(model_profile="mock-test", idle_unload_minutes=0),
+        audio=audio,
+        destination=dest,
+        engine_command=[str(ENGINE_BIN), "--serve"],
+        dispatch=lambda fn: _run_locked(lock, fn),
+        save_config_fn=lambda _s: None,
+    )
+    try:
+        ctrl.preload_engine()
+        assert wait_until(lambda: ctrl.engine_state == EngineState.READY)
+        assert ctrl._engine.is_running is True
+
+        # Trigger rapid idle unload
+        ctrl._engine.schedule_idle_unload(0, timeout_seconds=0.12)
+        assert wait_until(
+            lambda: ctrl.engine_state == EngineState.UNLOADED and not ctrl._engine.is_running,
+            timeout_s=4.0,
+        )
+
+        # Next recording must cleanly boot & load the model instead of failing model_not_loaded
+        ctrl.start_recording()
+        audio.emit_pcm(make_tone_pcm(0.6))
+        ctrl.stop_recording()
+        assert wait_until(lambda: _state(ctrl) == AppState.REVIEW, timeout_s=6.0)
+        assert ctrl.session is not None
+        assert "Mock transcript" in ctrl.session.display_text
+    finally:
+        ctrl.shutdown()
+
+
+@pytest.mark.skipif(not ENGINE_BIN.exists(), reason="engine/.venv not installed")
+def test_cold_start_recording_attaches_live_streaming_and_completes(
+    mock_profile_registered: Any,
+) -> None:
+    """Regression test for BUG-05: recording started while model is UNLOADED/LOADING."""
+    del mock_profile_registered
+    audio = FakeAudioCapture()
+    dest = FakeDestination()
+    lock = threading.Lock()
+    ctrl = UtterController(
+        settings=UtterSettings(model_profile="mock-test", idle_unload_minutes=0),
+        audio=audio,
+        destination=dest,
+        engine_command=[str(ENGINE_BIN), "--serve"],
+        dispatch=lambda fn: _run_locked(lock, fn),
+        save_config_fn=lambda _s: None,
+    )
+    try:
+        assert _engine_state(ctrl) == EngineState.UNLOADED
+        ctrl.start_recording()
+        audio.emit_pcm(make_tone_pcm(0.4))
+
+        # Model finishes loading mid-recording -> live streaming attaches automatically!
+        assert wait_until(
+            lambda: _engine_state(ctrl) == EngineState.READY and ctrl._streaming_to_engine,
+            timeout_s=5.0,
+        )
+        audio.emit_pcm(make_tone_pcm(0.4))
+        ctrl.stop_recording()
+
+        assert wait_until(lambda: _state(ctrl) == AppState.REVIEW, timeout_s=5.0)
+        assert ctrl.session is not None
+        assert "Mock transcript" in ctrl.session.display_text
+    finally:
+        ctrl.shutdown()
+
+
+@pytest.mark.skipif(not ENGINE_BIN.exists(), reason="engine/.venv not installed")
+def test_model_switch_restarts_worker_and_reschedules_idle_timer() -> None:
+    """Regression test for BUG-10 & BUG-11: clean RAM worker restart + live telemetry + timer."""
+    prof_a = ModelProfile(
+        key="mock-a",
+        label="Mock A",
+        engine="mock",
+        model_id="echo-a",
+        description="Mock A",
+        supports_word_confidence=True,
+    )
+    prof_b = ModelProfile(
+        key="mock-b",
+        label="Mock B",
+        engine="mock",
+        model_id="echo-b",
+        description="Mock B",
+        supports_word_confidence=True,
+    )
+    PROFILES_BY_KEY["mock-a"] = prof_a
+    PROFILES_BY_KEY["mock-b"] = prof_b
+    audio = FakeAudioCapture()
+    dest = FakeDestination()
+    lock = threading.Lock()
+    ctrl = UtterController(
+        settings=UtterSettings(model_profile="mock-a", idle_unload_minutes=10),
+        audio=audio,
+        destination=dest,
+        engine_command=[str(ENGINE_BIN), "--serve"],
+        dispatch=lambda fn: _run_locked(lock, fn),
+        save_config_fn=lambda _s: None,
+    )
+    try:
+        ctrl.preload_engine()
+        assert wait_until(lambda: ctrl.engine_state == EngineState.READY)
+        assert ctrl._engine._proc is not None
+        pid_a = ctrl._engine._proc.pid
+        assert ctrl.engine_telemetry.load_ms is not None
+        assert ctrl.engine_telemetry.rss_mb is not None
+        assert ctrl._engine._idle_timer is not None
+
+        # Switching idle_unload_minutes to 0 cancels active timer immediately
+        ctrl.settings.idle_unload_minutes = 0
+        ctrl.update_settings(reload_model_if_changed=False)
+        assert ctrl._engine._idle_timer is None
+
+        # Switching model cleanly restarts worker process (new PID -> 100% RAM reclaimed)
+        ctrl.settings.model_profile = "mock-b"
+        ctrl.update_settings(reload_model_if_changed=True)
+        assert wait_until(
+            lambda: (
+                ctrl.engine_state == EngineState.READY
+                and ctrl.engine_telemetry.profile_key == "mock-b"
+            ),
+            timeout_s=5.0,
+        )
+        assert ctrl._engine._proc is not None
+        assert ctrl._engine._proc.pid != pid_a
+    finally:
+        ctrl.shutdown()
+        PROFILES_BY_KEY.pop("mock-a", None)
+        PROFILES_BY_KEY.pop("mock-b", None)
+
+
+@pytest.mark.skipif(not ENGINE_BIN.exists(), reason="engine/.venv not installed")
+def test_model_not_loaded_auto_recovers_and_errors_stop_mic(
+    mock_profile_registered: Any,
+) -> None:
+    """Regression test for BUG-02 & BUG-09: auto-recover model_not_loaded & stop mic on error."""
+    del mock_profile_registered
+    audio = FakeAudioCapture()
+    dest = FakeDestination()
+    lock = threading.Lock()
+    ctrl = UtterController(
+        settings=UtterSettings(model_profile="mock-test", idle_unload_minutes=0),
+        audio=audio,
+        destination=dest,
+        engine_command=[str(ENGINE_BIN), "--serve"],
+        dispatch=lambda fn: _run_locked(lock, fn),
+        save_config_fn=lambda _s: None,
+    )
+    try:
+        ctrl.preload_engine()
+        assert wait_until(lambda: ctrl.engine_state == EngineState.READY)
+
+        # Simulate mid-recording engine error -> microphone MUST stop capturing immediately
+        ctrl.start_recording()
+        audio.emit_pcm(make_tone_pcm(0.5))
+        assert audio.is_capturing is True
+        ctrl._on_engine_event(
+            {
+                "type": "error",
+                "code": "transcription_failed",
+                "message": "Boom",
+                "recoverable": True,
+            }
+        )
+        assert ctrl.state == AppState.ERROR
+        assert audio.is_capturing is False
+        ctrl.dismiss_error()
+
+        # Simulate model_not_loaded during FINALIZING -> auto-reloads and reaches REVIEW!
+        ctrl.start_recording()
+        audio.emit_pcm(make_tone_pcm(0.6))
+        ctrl.sm.transition(AppState.FINALIZING)
+        audio.stop()
+        ctrl._on_engine_event(
+            {
+                "type": "error",
+                "code": "model_not_loaded",
+                "message": "Speech model is not loaded.",
+                "recoverable": True,
+            }
+        )
+        assert wait_until(lambda: _state(ctrl) == AppState.REVIEW, timeout_s=6.0)
+        assert ctrl.session is not None
+        assert "Mock transcript" in ctrl.session.display_text
     finally:
         ctrl.shutdown()

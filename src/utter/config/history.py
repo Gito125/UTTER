@@ -119,6 +119,13 @@ class HistoryStore:
             return entries
         return [e for e in entries if q in e.text.lower()]
 
+    def trim(self, limit: int) -> None:
+        """Trim saved history down to at most `limit` newest entries."""
+        entries = self.load()
+        cap = max(1, limit)
+        if len(entries) > cap:
+            self._save(entries[:cap])
+
     def clear(self) -> None:
         """Delete all saved local transcript history."""
         if self._path.exists():

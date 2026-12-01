@@ -1,7 +1,8 @@
-"""Quiet UTTER GTK4 + libadwaita pop-up window (Phase 3 UI Overhaul)."""
+"""Quiet UTTER GTK4 + libadwaita pop-up window (Phase 3 UI Overhaul & Fine-Tuning)."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -14,10 +15,17 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from utter import APP_ID, APP_NAME, APP_TAGLINE  # noqa: E402
-from utter.audio.capture import AudioDevice, list_microphones  # noqa: E402
+from utter.audio.capture import (  # noqa: E402
+    AUTO_MIC_NODE,
+    SYSTEM_DEFAULT_MIC_NODE,
+    AudioDevice,
+    list_microphones,
+    resolve_microphone,
+)
 from utter.config.history import HistoryEntry, format_relative_time  # noqa: E402
+from utter.config.models import inspect_model_cache  # noqa: E402
 from utter.config.settings import MODEL_PROFILES  # noqa: E402
-from utter.core.controller import UtterController  # noqa: E402
+from utter.core.controller import EngineTelemetry, UtterController  # noqa: E402
 from utter.core.session import DictationSession  # noqa: E402
 from utter.core.state import AppState, EngineState, ErrorInfo  # noqa: E402
 from utter.destinations.autopaste import PASTE_MODES  # noqa: E402
@@ -30,8 +38,8 @@ from utter.destinations.registry import (  # noqa: E402
 from utter.destinations.tmux import TmuxPane, list_tmux_panes  # noqa: E402
 from utter.system.autostart import is_autostart_enabled, set_autostart  # noqa: E402
 from utter.system.shortcuts import (  # noqa: E402
+    gnome_shortcut_status,
     install_gnome_shortcut,
-    is_gnome_shortcut_installed,
 )
 from utter.ui.widgets.waveform import WaveformWidget  # noqa: E402
 
@@ -77,14 +85,24 @@ class UtterWindow(Adw.ApplicationWindow):
         self._on_mode_changed_cb = on_mode_changed
         self._timer_source_id: int | None = None
         self._caret_source_id: int | None = None
+        self._copy_hide_source_id: int | None = None
         self._caret_visible = True
         self._mic_devices: list[AudioDevice] = []
         self._tmux_panes: list[TmuxPane] = []
         self._updating_settings_ui = False
+
+        # Dynamic Settings page widget refs (cleared cleanly when Settings page is popped)
+        self._mic_row: Adw.ComboRow | None = None
         self._engine_row: Adw.ComboRow | None = None
+        self._engine_status_row: Adw.ActionRow | None = None
+        self._engine_status_dot: Gtk.Box | None = None
+        self._engine_status_spinner: Adw.Spinner | None = None
+        self._engine_status_label: Gtk.Label | None = None
+        self._engine_action_btn: Gtk.Button | None = None
         self._dest_settings_row: Adw.ComboRow | None = None
         self._vocab_wrap: Any | None = None
         self._vocab_entry: Gtk.Entry | None = None
+        self._shortcut_row: Adw.ActionRow | None = None
         self._shortcut_btn: Gtk.Button | None = None
 
         self.set_title(APP_NAME)
@@ -101,6 +119,7 @@ class UtterWindow(Adw.ApplicationWindow):
 
         self._main_page = self._build_main_page()
         self._nav_view.add(self._main_page)
+        self._nav_view.connect("popped", self._on_nav_popped)
 
         # Keyboard shortcuts: Ctrl+Enter, Esc, Space, Ctrl+,, Ctrl+H, Ctrl+Q
         key_ctrl = Gtk.EventControllerKey()
@@ -109,9 +128,10 @@ class UtterWindow(Adw.ApplicationWindow):
 
         self.connect("destroy", lambda _w: self._cleanup_timers())
 
-        # Subscribe to controller state, engine state, audio levels, transcripts, notices
+        # Subscribe to controller state, engine state, telemetry, audio levels, transcripts, notices
         controller.sm.on_state_change(self._on_state_changed)
         controller.sm.on_engine_state_change(self._on_engine_state_changed)
+        controller.on_engine_telemetry(self._on_engine_telemetry_changed)
         controller.on_transcript_update(self._on_transcript_update)
         controller.on_level(self._waveform.push_level)
         controller.on_notice(self.show_toast)
@@ -122,6 +142,30 @@ class UtterWindow(Adw.ApplicationWindow):
     def _cleanup_timers(self) -> None:
         self._stop_timer()
         self._stop_caret_blink()
+        self._cancel_copy_hide_timer()
+
+    def _cancel_copy_hide_timer(self) -> None:
+        if self._copy_hide_source_id is not None:
+            GLib.source_remove(self._copy_hide_source_id)
+            self._copy_hide_source_id = None
+
+    def _on_nav_popped(self, _nav: Adw.NavigationView, page: Adw.NavigationPage) -> None:
+        if page.get_title() == "Settings":
+            self._clear_settings_refs()
+
+    def _clear_settings_refs(self) -> None:
+        self._mic_row = None
+        self._engine_row = None
+        self._engine_status_row = None
+        self._engine_status_dot = None
+        self._engine_status_spinner = None
+        self._engine_status_label = None
+        self._engine_action_btn = None
+        self._dest_settings_row = None
+        self._vocab_wrap = None
+        self._vocab_entry = None
+        self._shortcut_row = None
+        self._shortcut_btn = None
 
     # ------------------------------------------------------------------
     # Main Page Layout (matches & elevates docs/design/utter_*/code.html)
@@ -160,7 +204,7 @@ class UtterWindow(Adw.ApplicationWindow):
         body.set_margin_top(8)
         body.set_margin_bottom(22)
 
-        # 1. Status row (hidden in Review/Copied/Error where waveform collapses)
+        # 1. Status row (hidden in Review/Copied where waveform collapses)
         self._status_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         status_left = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         status_left.set_hexpand(True)
@@ -477,13 +521,25 @@ class UtterWindow(Adw.ApplicationWindow):
             self._controller.update_settings(reload_model_if_changed=False)
 
     # ------------------------------------------------------------------
-    # Settings Page (complete 5-group Quiet UTTER preferences view)
+    # Settings Page (complete 6-group Quiet UTTER preferences view)
     # ------------------------------------------------------------------
     def _open_settings(self) -> None:
         if self._nav_view.get_visible_page() != self._main_page:
             self._nav_view.pop_to_page(self._main_page)
         page = self._build_settings_page()
         self._nav_view.push(page)
+
+    def _format_mic_subtitle(self) -> str:
+        cfg_mic = self._controller.settings.microphone
+        if cfg_mic == AUTO_MIC_NODE:
+            _node, disp, _notice = resolve_microphone(AUTO_MIC_NODE, self._mic_devices)
+            return f"Using: {disp}"
+        if cfg_mic == SYSTEM_DEFAULT_MIC_NODE:
+            return "Follows GNOME Settings → Sound"
+        selected = next((d for d in self._mic_devices if d.node_name == cfg_mic), None)
+        if selected is not None and selected.kind == "missing":
+            return "Disconnected — falls back to best available mic automatically"
+        return "Pinned input (falls back automatically if disconnected)"
 
     def _build_settings_page(self) -> Adw.NavigationPage:
         toolbar = Adw.ToolbarView()
@@ -502,14 +558,29 @@ class UtterWindow(Adw.ApplicationWindow):
         # Group 1: Recording
         rec_group = Adw.PreferencesGroup(title="Recording")
         self._mic_devices = list_microphones()
+        if cfg.microphone not in (AUTO_MIC_NODE, SYSTEM_DEFAULT_MIC_NODE) and not any(
+            d.node_name == cfg.microphone for d in self._mic_devices
+        ):
+            self._mic_devices.append(
+                AudioDevice(
+                    display_name=f"{cfg.microphone} (Disconnected)",
+                    node_name=cfg.microphone,
+                    kind="missing",
+                )
+            )
         mic_names = Gtk.StringList.new([d.display_name for d in self._mic_devices])
-        mic_row = Adw.ComboRow(title="Microphone", model=mic_names)
+        mic_row = Adw.ComboRow(
+            title="Microphone",
+            subtitle=self._format_mic_subtitle(),
+            model=mic_names,
+        )
         selected_mic_idx = next(
             (i for i, d in enumerate(self._mic_devices) if d.node_name == cfg.microphone),
             0,
         )
         mic_row.set_selected(selected_mic_idx)
         mic_row.connect("notify::selected", self._on_mic_selected)
+        self._mic_row = mic_row
         rec_group.add(mic_row)
 
         mode_row = Adw.ActionRow(
@@ -525,18 +596,31 @@ class UtterWindow(Adw.ApplicationWindow):
         mode_row.add_suffix(mode_group)
         rec_group.add(mode_row)
 
+        sc_status, sc_detail = gnome_shortcut_status()
+        sc_subtitle = (
+            "Shortcut target is missing or moved — click Repair"
+            if sc_status == "broken"
+            else "Toggle UTTER from anywhere on GNOME Wayland"
+        )
         shortcut_row = Adw.ActionRow(
             title="Global shortcut",
-            subtitle="Toggle UTTER from anywhere on GNOME Wayland",
+            subtitle=sc_subtitle,
         )
         shortcut_suffix = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         shortcut_suffix.set_valign(Gtk.Align.CENTER)
         shortcut_chip = Gtk.Label(label=cfg.shortcut)
         shortcut_chip.add_css_class("utter-keycap")
-        installed = is_gnome_shortcut_installed()
-        shortcut_btn = Gtk.Button(label="Enabled ✓" if installed else "Enable")
+        btn_text = {
+            "installed": "Enabled ✓",
+            "broken": "Repair",
+            "missing": "Enable",
+        }[sc_status]
+        shortcut_btn = Gtk.Button(label=btn_text)
         shortcut_btn.add_css_class("utter-secondary-pill")
+        if sc_status == "broken":
+            shortcut_btn.set_tooltip_text(sc_detail)
         shortcut_btn.connect("clicked", self._on_install_shortcut_clicked)
+        self._shortcut_row = shortcut_row
         self._shortcut_btn = shortcut_btn
         shortcut_suffix.append(shortcut_chip)
         shortcut_suffix.append(shortcut_btn)
@@ -547,7 +631,7 @@ class UtterWindow(Adw.ApplicationWindow):
             title="Start in background at login",
             subtitle="Keeps UTTER ready for sub-300 ms hotkey activation",
         )
-        autostart_row.set_active(cfg.autostart_at_login or is_autostart_enabled())
+        autostart_row.set_active(is_autostart_enabled())
         autostart_row.connect("notify::active", self._on_autostart_toggled)
         rec_group.add(autostart_row)
         pref_page.add(rec_group)
@@ -605,7 +689,14 @@ class UtterWindow(Adw.ApplicationWindow):
             title="Auto-Paste permission",
             subtitle="One-time GNOME RemoteDesktop keyboard approval",
         )
-        grant_btn = Gtk.Button(label="Grant / Test")
+        grant_label = "Grant / Test"
+        mgr = self._controller.destination_manager
+        if mgr is not None:
+            if mgr.portal_injector.is_authorized:
+                grant_label = "Authorized ✓"
+            elif mgr.portal_injector.has_saved_token():
+                grant_label = "Saved ✓ (Test)"
+        grant_btn = Gtk.Button(label=grant_label)
         grant_btn.add_css_class("utter-secondary-pill")
         grant_btn.set_valign(Gtk.Align.CENTER)
         grant_btn.connect("clicked", self._on_grant_autopaste_clicked)
@@ -613,12 +704,13 @@ class UtterWindow(Adw.ApplicationWindow):
         handoff_group.add(portal_row)
         pref_page.add(handoff_group)
 
-        # Group 3: Speech engine (our 3 benchmark-selected modes)
+        # Group 3: Speech engine (3 benchmark-selected modes + live status & cache telemetry)
         eng_group = Adw.PreferencesGroup(title="Speech engine")
         model_labels = Gtk.StringList.new([p.label for p in MODEL_PROFILES])
+        active_cache = inspect_model_cache(cfg.active_profile)
         engine_row = Adw.ComboRow(
             title="Engine",
-            subtitle=cfg.active_profile.description,
+            subtitle=f"{cfg.active_profile.description} · {active_cache.badge_text}",
             model=model_labels,
         )
         selected_model_idx = next(
@@ -630,6 +722,40 @@ class UtterWindow(Adw.ApplicationWindow):
         self._engine_row = engine_row
         eng_group.add(engine_row)
 
+        # Live engine status & RAM/load-time feedback row
+        status_row = Adw.ActionRow(title="Worker status", subtitle="")
+        status_suffix = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        status_suffix.set_valign(Gtk.Align.CENTER)
+
+        status_dot = Gtk.Box()
+        status_dot.add_css_class("utter-status-dot")
+        status_dot.set_valign(Gtk.Align.CENTER)
+
+        status_spinner = Adw.Spinner()
+        status_spinner.set_size_request(14, 14)
+        status_spinner.set_visible(False)
+
+        status_lbl = Gtk.Label(label="")
+        status_lbl.add_css_class("utter-engine-status-badge")
+
+        action_btn = Gtk.Button(label="Load")
+        action_btn.add_css_class("utter-secondary-pill")
+        action_btn.set_valign(Gtk.Align.CENTER)
+        action_btn.connect("clicked", lambda _b: self._controller.preload_engine())
+
+        status_suffix.append(status_dot)
+        status_suffix.append(status_spinner)
+        status_suffix.append(status_lbl)
+        status_suffix.append(action_btn)
+        status_row.add_suffix(status_suffix)
+
+        self._engine_status_row = status_row
+        self._engine_status_dot = status_dot
+        self._engine_status_spinner = status_spinner
+        self._engine_status_label = status_lbl
+        self._engine_action_btn = action_btn
+        eng_group.add(status_row)
+
         unload_row = Adw.SpinRow.new_with_range(0, 60, 1)
         unload_row.set_title("Unload model after idle (min)")
         unload_row.set_subtitle("0 keeps the model loaded; frees 100% of worker RAM when idle")
@@ -638,7 +764,7 @@ class UtterWindow(Adw.ApplicationWindow):
         eng_group.add(unload_row)
         pref_page.add(eng_group)
 
-        # Group 3: Text cleanup (modular local pipeline toggles)
+        # Group 4: Text cleanup (modular local pipeline toggles)
         cleanup_group = Adw.PreferencesGroup(
             title="Text cleanup",
             description="Local, deterministic post-processing applied before Review.",
@@ -661,7 +787,7 @@ class UtterWindow(Adw.ApplicationWindow):
         )
         pref_page.add(cleanup_group)
 
-        # Group 4: My vocabulary (interactive pill chips + inline add bar)
+        # Group 5: My vocabulary (interactive pill chips + inline add bar)
         vocab_group = Adw.PreferencesGroup(
             title="My vocabulary",
             description="Click any chip to remove it. Use 'wrong => right' for custom aliases.",
@@ -700,7 +826,7 @@ class UtterWindow(Adw.ApplicationWindow):
         vocab_group.add(vocab_row)
         pref_page.add(vocab_group)
 
-        # Group 5: Privacy (ADR 0010)
+        # Group 6: Privacy (ADR 0010)
         priv_group = Adw.PreferencesGroup(title="Privacy")
         priv_group.add(self._make_switch_row("Keep text history", cfg.keep_history, "keep_history"))
 
@@ -722,8 +848,83 @@ class UtterWindow(Adw.ApplicationWindow):
         pref_page.add(priv_group)
 
         self._updating_settings_ui = False
+        self._sync_settings_engine_status()
+
         toolbar.set_content(pref_page)
-        return Adw.NavigationPage.new(toolbar, "Settings")
+        page = Adw.NavigationPage.new(toolbar, "Settings")
+        page.connect("destroy", lambda _p: self._clear_settings_refs())
+        return page
+
+    def _sync_settings_engine_status(self) -> None:
+        """Update live Engine row cache badge and worker telemetry inside Settings."""
+        prof = self._controller.settings.active_profile
+        cache_info = inspect_model_cache(prof)
+        busy = self._controller.state in (AppState.RECORDING, AppState.FINALIZING)
+
+        if self._engine_row is not None:
+            self._engine_row.set_subtitle(f"{prof.description} · {cache_info.badge_text}")
+            self._engine_row.set_sensitive(not busy)
+            self._engine_row.set_tooltip_text(
+                "Finish or cancel recording before switching models" if busy else ""
+            )
+
+        if (
+            self._engine_status_row is None
+            or self._engine_status_dot is None
+            or self._engine_status_spinner is None
+            or self._engine_status_label is None
+            or self._engine_action_btn is None
+        ):
+            return
+
+        eng_state = self._controller.engine_state
+        telemetry = self._controller.engine_telemetry
+
+        for cls in ("ready", "loading", "error"):
+            self._engine_status_dot.remove_css_class(cls)
+            self._engine_status_label.remove_css_class(cls)
+
+        if eng_state == EngineState.LOADING:
+            self._engine_status_dot.set_visible(False)
+            self._engine_status_spinner.set_visible(True)
+            self._engine_status_label.add_css_class("loading")
+            self._engine_status_label.set_text(
+                "Downloading…" if telemetry.downloading else "Loading…"
+            )
+            self._engine_status_row.set_subtitle(
+                "Restarting worker for clean RAM reclamation"
+                if cache_info.cached
+                else f"First-time download ({cache_info.badge_text})"
+            )
+            self._engine_action_btn.set_visible(False)
+        elif eng_state == EngineState.READY:
+            self._engine_status_dot.set_visible(True)
+            self._engine_status_dot.add_css_class("ready")
+            self._engine_status_spinner.set_visible(False)
+            self._engine_status_label.add_css_class("ready")
+            self._engine_status_label.set_text(telemetry.format_ready_summary())
+            self._engine_status_row.set_subtitle(f"{prof.label} · {cache_info.badge_text}")
+            self._engine_action_btn.set_visible(False)
+        elif eng_state == EngineState.FAILED:
+            self._engine_status_dot.set_visible(True)
+            self._engine_status_dot.add_css_class("error")
+            self._engine_status_spinner.set_visible(False)
+            self._engine_status_label.add_css_class("error")
+            self._engine_status_label.set_text("Load failed")
+            self._engine_status_row.set_subtitle(
+                telemetry.error_detail or "Speech model failed to load"
+            )
+            self._engine_action_btn.set_label("Retry")
+            self._engine_action_btn.set_visible(True)
+        else:
+            self._engine_status_dot.set_visible(True)
+            self._engine_status_spinner.set_visible(False)
+            self._engine_status_label.set_text("Standby (0 MB)")
+            self._engine_status_row.set_subtitle(
+                f"Worker unloaded to save RAM · {cache_info.badge_text}"
+            )
+            self._engine_action_btn.set_label("Load")
+            self._engine_action_btn.set_visible(True)
 
     def _rebuild_vocab_chips(self) -> None:
         wrap = self._vocab_wrap
@@ -762,8 +963,11 @@ class UtterWindow(Adw.ApplicationWindow):
 
     def _on_install_shortcut_clicked(self, _btn: Gtk.Button) -> None:
         ok, msg = install_gnome_shortcut(self._controller.settings.shortcut)
-        if ok and self._shortcut_btn is not None:
-            self._shortcut_btn.set_label("Enabled ✓")
+        if ok:
+            if self._shortcut_btn is not None:
+                self._shortcut_btn.set_label("Enabled ✓")
+            if self._shortcut_row is not None:
+                self._shortcut_row.set_subtitle("Toggle UTTER from anywhere on GNOME Wayland")
         self.show_toast(msg)
 
     def _on_autostart_toggled(self, row: Adw.SwitchRow, _pspec: Any) -> None:
@@ -843,6 +1047,8 @@ class UtterWindow(Adw.ApplicationWindow):
         idx = int(row.get_selected())
         if 0 <= idx < len(self._mic_devices):
             self._controller.settings.microphone = self._mic_devices[idx].node_name
+            if self._mic_row is not None:
+                self._mic_row.set_subtitle(self._format_mic_subtitle())
             self._controller.update_settings(reload_model_if_changed=False)
 
     def _on_mode_changed(self, group: Adw.ToggleGroup, _pspec: Any) -> None:
@@ -863,10 +1069,9 @@ class UtterWindow(Adw.ApplicationWindow):
         if 0 <= idx < len(MODEL_PROFILES):
             prof = MODEL_PROFILES[idx]
             self._controller.settings.model_profile = prof.key
-            if self._engine_row is not None:
-                self._engine_row.set_subtitle(prof.description)
             self._controller.update_settings(reload_model_if_changed=True)
             self._sync_engine_label(self._controller.engine_state)
+            self._sync_settings_engine_status()
 
     def _on_unload_changed(self, row: Adw.SpinRow, _pspec: Any) -> None:
         if self._updating_settings_ui:
@@ -992,6 +1197,7 @@ class UtterWindow(Adw.ApplicationWindow):
                 preview_lbl.set_halign(Gtk.Align.START)
                 preview_lbl.set_ellipsize(Pango.EllipsizeMode.END)
                 preview_lbl.set_max_width_chars(40)
+                preview_lbl.set_tooltip_text(entry.text)
 
                 rel = format_relative_time(entry.created_at)
                 noun = "word" if entry.word_count == 1 else "words"
@@ -1031,34 +1237,67 @@ class UtterWindow(Adw.ApplicationWindow):
     # ------------------------------------------------------------------
     def _on_state_changed(self, _prev: AppState, current: AppState) -> None:
         self._sync_ui_for_state(current)
+        self._sync_settings_engine_status()
 
     def _on_engine_state_changed(self, _prev: EngineState, current: EngineState) -> None:
         self._sync_engine_label(current)
+        self._sync_settings_engine_status()
+
+    def _on_engine_telemetry_changed(self, _telemetry: EngineTelemetry) -> None:
+        self._sync_engine_label(self._controller.engine_state)
+        self._sync_settings_engine_status()
 
     def _sync_engine_label(self, engine_state: EngineState) -> None:
-        if self._controller.state != AppState.IDLE:
+        app_state = self._controller.state
+
+        if app_state == AppState.RECORDING:
+            self._status_label.set_text(
+                "Listening · loading model…"
+                if engine_state == EngineState.LOADING
+                else "Listening…"
+            )
             return
+
+        if app_state == AppState.FINALIZING:
+            self._status_label.set_text(
+                "Loading speech model…"
+                if engine_state == EngineState.LOADING
+                else "Finishing last sentence…"
+            )
+            return
+
+        if app_state not in (AppState.IDLE, AppState.ERROR):
+            return
+
         profile = self._controller.settings.active_profile
         short_name = profile.label.split("(")[0].strip()
+        telemetry = self._controller.engine_telemetry
         state_word = {
             EngineState.UNLOADED: "standby",
-            EngineState.LOADING: "loading…",
-            EngineState.READY: "loaded",
+            EngineState.LOADING: "downloading…" if telemetry.downloading else "loading…",
+            EngineState.READY: (
+                f"loaded · {round(telemetry.rss_mb)} MB"
+                if telemetry.rss_mb is not None
+                else "loaded"
+            ),
             EngineState.FAILED: "error",
         }[engine_state]
         self._status_right.set_text(f"{short_name} · {state_word}")
 
-        self._status_dot.remove_css_class("ready")
-        self._status_dot.remove_css_class("loading")
-        self._status_dot.remove_css_class("recording")
+        for cls in ("ready", "loading", "recording", "error"):
+            self._status_dot.remove_css_class(cls)
         if engine_state == EngineState.READY:
             self._status_dot.add_css_class("ready")
         elif engine_state == EngineState.LOADING:
             self._status_dot.add_css_class("loading")
+        elif engine_state == EngineState.FAILED:
+            self._status_dot.add_css_class("error")
 
     def _sync_ui_for_state(self, state: AppState) -> None:
         self._stop_timer()
         self._stop_caret_blink()
+        if state != AppState.COPIED:
+            self._cancel_copy_hide_timer()
         self._error_box.set_visible(state == AppState.ERROR)
 
         for cls in ("recording-active", "finalizing-active", "review-active"):
@@ -1083,16 +1322,25 @@ class UtterWindow(Adw.ApplicationWindow):
             self._text_buffer.set_text("")
             self._transcript_stack.set_visible_child_name("empty")
             self._review_meta_row.set_visible(False)
+            self._footer_stack.set_visible(True)
             self._footer_stack.set_visible_child_name("idle")
 
         elif state == AppState.RECORDING:
+            # Always bring Main page forward so global hotkey never records behind Settings/History
+            if self._nav_view.get_visible_page() != self._main_page:
+                self._nav_view.pop_to_page(self._main_page)
+
             self._status_row.set_visible(True)
             self._status_dot.set_visible(True)
-            self._status_dot.remove_css_class("ready")
-            self._status_dot.remove_css_class("loading")
+            for cls in ("ready", "loading", "error"):
+                self._status_dot.remove_css_class(cls)
             self._status_dot.add_css_class("recording")
             self._spinner.set_visible(False)
-            self._status_label.set_text("Listening…")
+            self._status_label.set_text(
+                "Listening · loading model…"
+                if self._controller.engine_state == EngineState.LOADING
+                else "Listening…"
+            )
             self._status_right.remove_css_class("utter-model-pill")
             self._status_right.add_css_class("utter-mono")
             self._status_right.set_text("00:00")
@@ -1110,13 +1358,18 @@ class UtterWindow(Adw.ApplicationWindow):
             self._render_live_buffer()
             self._review_meta_row.set_visible(False)
             self._stop_btn.set_sensitive(True)
+            self._footer_stack.set_visible(True)
             self._footer_stack.set_visible_child_name("recording")
 
         elif state == AppState.FINALIZING:
             self._status_row.set_visible(True)
             self._status_dot.set_visible(False)
             self._spinner.set_visible(True)
-            self._status_label.set_text("Finishing last sentence…")
+            self._status_label.set_text(
+                "Loading speech model…"
+                if self._controller.engine_state == EngineState.LOADING
+                else "Finishing last sentence…"
+            )
             self._status_label.add_css_class("finalizing")
 
             self._waveform.set_visible(True)
@@ -1130,6 +1383,7 @@ class UtterWindow(Adw.ApplicationWindow):
             self._render_live_buffer(show_caret=False)
             self._review_meta_row.set_visible(False)
             self._stop_btn.set_sensitive(False)
+            self._footer_stack.set_visible(True)
             self._footer_stack.set_visible_child_name("recording")
 
         elif state == AppState.REVIEW:
@@ -1146,6 +1400,7 @@ class UtterWindow(Adw.ApplicationWindow):
             self._copy_btn_label.set_text(self._active_dest_button_label())
             self._copy_btn.set_sensitive(True)
             self._review_meta_row.set_visible(True)
+            self._footer_stack.set_visible(True)
             self._footer_stack.set_visible_child_name("review")
             self._text_view.grab_focus()
 
@@ -1154,24 +1409,36 @@ class UtterWindow(Adw.ApplicationWindow):
             self._waveform.set_visible(False)
             self._divider.set_visible(True)
             self._review_meta_row.set_visible(True)
+            self._footer_stack.set_visible(True)
             self._footer_stack.set_visible_child_name("review")
 
         elif state == AppState.ERROR:
-            self._status_row.set_visible(False)
+            self._status_row.set_visible(True)
+            self._status_dot.set_visible(True)
+            self._spinner.set_visible(False)
+            self._status_label.set_text("Attention")
+            self._status_right.remove_css_class("utter-mono")
+            self._status_right.add_css_class("utter-model-pill")
+            self._sync_engine_label(self._controller.engine_state)
+
             self._waveform.set_visible(False)
             self._divider.set_visible(False)
             err: ErrorInfo | None = self._controller.sm.last_error
+            can_retry_audio = False
             if err is not None:
                 self._error_title.set_text(err.title)
                 self._error_detail.set_text(err.detail)
+                can_retry_audio = err.can_retry_audio
                 self._error_retry_btn.set_label(
-                    "Retry transcription" if err.can_retry_audio else "Try again"
+                    "Retry transcription" if can_retry_audio else "Try again"
                 )
             has_text = bool(self.get_editor_text().strip())
             self._transcript_stack.set_visible_child_name("text" if has_text else "empty")
             self._text_view.set_editable(has_text)
             self._review_meta_row.set_visible(has_text)
             self._footer_stack.set_visible_child_name("idle")
+            # Hide redundant Record button when retryable audio is preserved in the banner
+            self._footer_stack.set_visible(not can_retry_audio)
 
     def _on_transcript_update(self, session: DictationSession) -> None:
         if session.edited_text is not None:
@@ -1182,23 +1449,23 @@ class UtterWindow(Adw.ApplicationWindow):
         self._update_word_count()
 
     def _apply_doubtful_word_underlines(self, session: DictationSession) -> None:
-        """Underline low-confidence words (< 0.65) in Review when engine provides scores."""
+        """Underline low-confidence words (< 0.65) on word boundaries in Review."""
         text = self.get_editor_text()
         if not text or not session.words:
             return
-        lower_text = text.lower()
         cursor = 0
         for wc in session.words:
             token = wc.word.strip()
             if not token or wc.probability is None or wc.probability >= 0.65:
                 continue
-            pos = lower_text.find(token.lower(), cursor)
-            if pos < 0:
+            pattern = re.compile(rf"(?i)(?<!\w){re.escape(token)}(?!\w)")
+            match = pattern.search(text, cursor)
+            if match is None:
                 continue
-            start_it = self._text_buffer.get_iter_at_offset(pos)
-            end_it = self._text_buffer.get_iter_at_offset(pos + len(token))
+            start_it = self._text_buffer.get_iter_at_offset(match.start())
+            end_it = self._text_buffer.get_iter_at_offset(match.end())
             self._text_buffer.apply_tag(self._tag_doubtful, start_it, end_it)
-            cursor = pos + len(token)
+            cursor = match.end()
 
     def _render_live_buffer(self, *, show_caret: bool = True) -> None:
         sess = self._controller.session
@@ -1251,18 +1518,27 @@ class UtterWindow(Adw.ApplicationWindow):
         noun = "word" if count == 1 else "words"
         self._word_count_label.set_text(f"{count} {noun}")
 
+    def _schedule_copy_hide(self, delay_ms: int) -> None:
+        self._cancel_copy_hide_timer()
+        self._copy_hide_source_id = GLib.timeout_add(delay_ms, self._finish_copy_hide)
+
     def _do_copy_and_close(self) -> None:
+        if self._controller.state != AppState.REVIEW or not self._copy_btn.get_sensitive():
+            return
         text = self.get_editor_text()
+        self._copy_btn.set_sensitive(False)
+
         if self._controller.settings.destination == "autopaste":
-            self._copy_btn.set_sensitive(False)
 
             def on_done(res: DeliveryResult) -> None:
                 self._copy_btn.set_sensitive(True)
                 if res.ok:
-                    self._controller.complete_copied_cycle()
                     if self.get_visible():
                         self.show_toast(res.message)
-                        GLib.timeout_add(650, self._finish_copy_hide)
+                        delay = 2000 if res.error_detail else 650
+                        self._schedule_copy_hide(delay)
+                    else:
+                        self._controller.complete_copied_cycle()
 
             self._controller.deliver_transcript_async(text, on_done)
             return
@@ -1270,9 +1546,14 @@ class UtterWindow(Adw.ApplicationWindow):
         res = self._controller.copy_transcript(text)
         if res.ok:
             self.show_toast(res.message)
-            GLib.timeout_add(650, self._finish_copy_hide)
+            self._schedule_copy_hide(650)
+        else:
+            self._copy_btn.set_sensitive(True)
 
     def _finish_copy_hide(self) -> bool:
+        self._copy_hide_source_id = None
+        if self._controller.state != AppState.COPIED:
+            return False
         self._controller.complete_copied_cycle()
         self._on_hide()
         return False
@@ -1317,6 +1598,16 @@ class UtterWindow(Adw.ApplicationWindow):
         state: Gdk.ModifierType,
     ) -> bool:
         ctrl_held = bool(state & Gdk.ModifierType.CONTROL_MASK)
+        any_mod = bool(
+            state
+            & (
+                Gdk.ModifierType.CONTROL_MASK
+                | Gdk.ModifierType.ALT_MASK
+                | Gdk.ModifierType.SUPER_MASK
+                | Gdk.ModifierType.META_MASK
+            )
+        )
+        on_main = self._nav_view.get_visible_page() == self._main_page
 
         if ctrl_held and keyval in (Gdk.KEY_q, Gdk.KEY_Q):
             self._on_quit()
@@ -1333,13 +1624,14 @@ class UtterWindow(Adw.ApplicationWindow):
         if (
             ctrl_held
             and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
+            and on_main
             and self._controller.state == AppState.REVIEW
         ):
             self._do_copy_and_close()
             return True
 
         if keyval == Gdk.KEY_Escape:
-            if self._nav_view.get_visible_page() != self._main_page:
+            if not on_main:
                 self._nav_view.pop()
                 return True
             st = self._controller.state
@@ -1353,9 +1645,9 @@ class UtterWindow(Adw.ApplicationWindow):
 
         if (
             keyval == Gdk.KEY_space
-            and not ctrl_held
+            and not any_mod
+            and on_main
             and self._controller.state == AppState.IDLE
-            and self._nav_view.get_visible_page() == self._main_page
         ):
             self._controller.start_recording()
             return True

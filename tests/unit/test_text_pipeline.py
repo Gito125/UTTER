@@ -75,3 +75,26 @@ def test_toggles_are_individually_controllable() -> None:
         ),
     )
     assert all_on == "Check pipewiresrc\nPlease"
+
+
+def test_filler_punctuation_collision_and_single_pass_vocab_and_lowercase_start() -> None:
+    assert remove_filler_words("Hello, um. World") == "Hello. World"
+
+    # Single-pass replacement avoids cascading double-substitution
+    out = apply_vocabulary_replacements(
+        "foo and bar",
+        vocabulary=("foo => bar", "bar => baz"),
+    )
+    assert out == "bar and baz"
+
+    # Spoken commands without line breaks preserve lowercase canonical vocabulary on line 0
+    cleaned = clean_transcript(
+        "pipe wire src works on linux",
+        CleanupOptions(
+            remove_fillers=True,
+            apply_vocabulary=True,
+            spoken_commands=True,
+            vocabulary=("pipewiresrc",),
+        ),
+    )
+    assert cleaned == "pipewiresrc works on linux"

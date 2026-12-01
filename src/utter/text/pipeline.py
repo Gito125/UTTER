@@ -74,9 +74,11 @@ def remove_filler_words(text: str) -> str:
         return ""
     had_upper_start = text.lstrip()[:1].isupper()
     cleaned = _FILLER_RE.sub("", text)
-    # Collapse duplicate spaces/commas left behind by removed fillers
+    # Collapse duplicate spaces/commas & stray punctuation collisions (e.g. "Hello, um. World")
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     cleaned = re.sub(r"([ \t]+)([,.;:!?])", r"\2", cleaned)
+    cleaned = re.sub(r",[ \t]*([.;:!?])", r"\1", cleaned)
+    cleaned = re.sub(r",{2,}", ",", cleaned)
     cleaned = re.sub(r"(^|\n)[ \t]*[,;]+[ \t]*", r"\1", cleaned)
     cleaned = cleaned.strip()
     if had_upper_start and cleaned and cleaned[0].islower():
@@ -145,15 +147,20 @@ def apply_vocabulary_replacements(
     vocabulary: tuple[str, ...] | list[str],
     custom_replacements: dict[str, str] | None = None,
 ) -> str:
-    """Apply case-insensitive word-boundary vocabulary & phonetic alias rules."""
+    """Apply single-pass case-insensitive word-boundary vocabulary & phonetic alias rules."""
     if not text:
         return ""
     rules = parse_vocabulary_rules(vocabulary, custom_replacements)
-    out = text
-    for src_lower, canonical in rules:
-        pattern = re.compile(rf"(?i)(?<![\w-]){re.escape(src_lower)}(?![\w-])")
-        out = pattern.sub(lambda _m, rep=canonical: rep, out)  # type: ignore[misc]
-    return out
+    if not rules:
+        return text
+    lookup = dict(rules)
+    alternation = "|".join(re.escape(src_lower) for src_lower, _canonical in rules)
+    pattern = re.compile(rf"(?i)(?<![\w-])(?:{alternation})(?![\w-])")
+
+    def _replace(match: re.Match[str]) -> str:
+        return lookup.get(match.group(0).lower(), match.group(0))
+
+    return pattern.sub(_replace, text)
 
 
 def apply_spoken_commands(text: str) -> str:
@@ -162,11 +169,13 @@ def apply_spoken_commands(text: str) -> str:
         return ""
     out = _SPOKEN_PARAGRAPH_RE.sub("\n\n", text)
     out = _SPOKEN_LINE_RE.sub("\n", out)
-    # Trim trailing spaces on each line and capitalize fresh lines cleanly
+    if out == text:
+        return text.strip()
+    # Trim spaces and capitalize fresh lines created after spoken breaks (preserving line 0 casing)
     lines: list[str] = []
-    for line in out.split("\n"):
+    for idx, line in enumerate(out.split("\n")):
         trimmed = line.strip()
-        if trimmed and trimmed[0].islower():
+        if idx > 0 and trimmed and trimmed[0].islower():
             trimmed = trimmed[0].upper() + trimmed[1:]
         lines.append(trimmed)
     return "\n".join(lines).strip()

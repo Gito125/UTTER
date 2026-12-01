@@ -8,6 +8,8 @@ from __future__ import annotations
 import ast
 import contextlib
 import logging
+import os
+import shlex
 import shutil
 import subprocess
 import uuid
@@ -77,8 +79,29 @@ def to_portal_trigger(shortcut: str) -> str:
     return "+".join(out) if out else "LOGO+ALT+space"
 
 
+def is_executable_healthy(path: Path) -> bool:
+    """Return True if `path` exists, is executable, and its `#!` interpreter (if any) exists."""
+    if not path.is_file() or not os.access(path, os.X_OK):
+        return False
+    try:
+        with path.open("rb") as f:
+            first = f.readline(512)
+    except OSError:
+        return False
+    if first.startswith(b"#!"):
+        raw = first[2:].decode("utf-8", errors="replace").strip()
+        if raw:
+            interp = raw.split()[0]
+            if interp and not Path(interp).exists():
+                return False
+    return True
+
+
 def discover_utter_bin() -> str:
-    """Locate the runnable `utter` executable for .desktop and GNOME shortcuts."""
+    """Locate the runnable `utter` executable (preferring stable `~/.local/bin/utter`)."""
+    stable_wrapper = Path.home() / ".local" / "bin" / "utter"
+    if is_executable_healthy(stable_wrapper):
+        return str(stable_wrapper)
     repo_root = Path(__file__).resolve().parents[3]
     local_bin = repo_root / ".venv" / "bin" / "utter"
     if local_bin.exists():
@@ -110,6 +133,22 @@ def format_gsettings_string_list(items: list[str]) -> str:
     return f"[{escaped}]"
 
 
+def extract_command_executable(gsettings_command: str) -> str:
+    """Parse the executable path from a GSettings custom-keybinding `command` string."""
+    raw = gsettings_command.strip()
+    if not raw:
+        return ""
+    with contextlib.suppress(SyntaxError, ValueError):
+        unquoted = ast.literal_eval(raw)
+        if isinstance(unquoted, str):
+            raw = unquoted
+    try:
+        parts = shlex.split(raw)
+    except ValueError:
+        parts = raw.split()
+    return parts[0] if parts else ""
+
+
 def _run_gsettings(*args: str) -> tuple[bool, str]:
     try:
         proc = subprocess.run(
@@ -126,14 +165,34 @@ def _run_gsettings(*args: str) -> tuple[bool, str]:
     return False, (proc.stderr or proc.stdout).strip()
 
 
-def is_gnome_shortcut_installed() -> bool:
-    """Return True if UTTER's custom toggle shortcut is registered in GNOME."""
+def gnome_shortcut_status() -> tuple[str, str]:
+    """Inspect GNOME's UTTER toggle shortcut: `'installed'`, `'broken'`, or `'missing'`."""
     if not shutil.which("gsettings"):
-        return False
+        return "missing", "gsettings unavailable"
     ok, out = _run_gsettings("get", MEDIA_KEYS_SCHEMA, "custom-keybindings")
-    if not ok:
-        return False
-    return UTTER_SLOT_PATH in parse_gsettings_string_list(out)
+    if not ok or UTTER_SLOT_PATH not in parse_gsettings_string_list(out):
+        return "missing", "Not registered"
+
+    slot_schema = f"{CUSTOM_KEY_SCHEMA}:{UTTER_SLOT_PATH}"
+    ok_cmd, cmd_raw = _run_gsettings("get", slot_schema, "command")
+    if not ok_cmd:
+        return "broken", "Could not inspect shortcut command"
+    exe = extract_command_executable(cmd_raw)
+    if not exe:
+        return "broken", "Shortcut command is empty"
+    resolved = Path(exe)
+    if not resolved.is_absolute():
+        found = shutil.which(exe)
+        resolved = Path(found) if found else resolved
+    if not is_executable_healthy(resolved):
+        return "broken", f"Points to missing or broken launcher: {exe}"
+    return "installed", exe
+
+
+def is_gnome_shortcut_installed() -> bool:
+    """Return True if UTTER's custom toggle shortcut is registered AND points to a valid binary."""
+    status, _detail = gnome_shortcut_status()
+    return status == "installed"
 
 
 def install_gnome_shortcut(
@@ -302,9 +361,23 @@ class PortalHoldShortcut:
     ) -> None:
         code, results = params.unpack()
         if code != 0 or "session_handle" not in results:
+            logger.warning("GlobalShortcuts CreateSession failed (code=%s)", code)
             return
         self._session_handle = str(results["session_handle"])
         self._bind_hold_shortcut()
+
+    def _on_bind_response(
+        self,
+        _conn: Any,
+        _sender: str,
+        _path: str,
+        _iface: str,
+        _sig: str,
+        params: Any,
+    ) -> None:
+        code, _results = params.unpack()
+        if code != 0:
+            logger.warning("GlobalShortcuts BindShortcuts declined or failed (code=%s)", code)
 
     def _bind_hold_shortcut(self) -> None:
         if self._bus is None or self._session_handle is None:
@@ -313,6 +386,19 @@ class PortalHoldShortcut:
             from gi.repository import Gio, GLib
 
             req_token = f"utter_bind_{uuid.uuid4().hex[:8]}"
+            sender = self._bus.get_unique_name().lstrip(":").replace(".", "_")
+            req_path = f"/org/freedesktop/portal/desktop/request/{sender}/{req_token}"
+            bind_sub = self._bus.signal_subscribe(
+                "org.freedesktop.portal.Desktop",
+                "org.freedesktop.portal.Request",
+                "Response",
+                req_path,
+                None,
+                Gio.DBusSignalFlags.NONE,
+                self._on_bind_response,
+            )
+            self._sub_ids.append(int(bind_sub))
+
             shortcuts = [
                 (
                     "utter-hold",
@@ -377,7 +463,7 @@ class PortalHoldShortcut:
                 with contextlib.suppress(Exception):
                     self._bus.signal_unsubscribe(sid)
             if self._session_handle is not None:
-                try:
+                with contextlib.suppress(Exception):
                     from gi.repository import Gio
 
                     self._bus.call(
@@ -392,8 +478,6 @@ class PortalHoldShortcut:
                         None,
                         None,
                     )
-                except Exception:
-                    pass
         self._sub_ids.clear()
         self._session_handle = None
         self._bus = None

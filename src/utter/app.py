@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import logging.handlers
 from pathlib import Path
 from typing import Any
 
@@ -16,9 +17,15 @@ from utter import APP_ID, APP_NAME, __version__  # noqa: E402
 from utter.audio.capture import GStreamerAudioCapture  # noqa: E402
 from utter.config.settings import default_log_path, load_settings  # noqa: E402
 from utter.core.controller import UtterController  # noqa: E402
+from utter.core.state import AppState  # noqa: E402
 from utter.destinations.clipboard import ClipboardDestination  # noqa: E402
 from utter.destinations.registry import DestinationManager  # noqa: E402
-from utter.system.shortcuts import PortalHoldShortcut  # noqa: E402
+from utter.system.shortcuts import (  # noqa: E402
+    PortalHoldShortcut,
+    install_gnome_shortcut,
+    is_gnome_shortcut_installed,
+    remove_gnome_shortcut,
+)
 from utter.ui.window import UtterWindow, load_app_css  # noqa: E402
 
 
@@ -34,11 +41,16 @@ def register_app_icons() -> None:
 
 
 def configure_logging() -> None:
-    """Configure local operational logging (never logs raw audio or transcripts)."""
+    """Configure local rotating operational logging (never logs raw audio or transcripts)."""
     log_path = default_log_path()
     try:
         log_path.parent.mkdir(parents=True, exist_ok=True)
-        handler: logging.Handler = logging.FileHandler(log_path, encoding="utf-8")
+        handler: logging.Handler = logging.handlers.RotatingFileHandler(
+            log_path,
+            maxBytes=1_048_576,
+            backupCount=3,
+            encoding="utf-8",
+        )
     except OSError:
         handler = logging.StreamHandler()
     logging.basicConfig(
@@ -63,6 +75,7 @@ class UtterApplication(Adw.Application):
         self._window: UtterWindow | None = None
         self._controller: UtterController | None = None
         self._portal_hold: PortalHoldShortcut | None = None
+        self._had_gnome_toggle_before_hold = False
         self._background_held = False
 
         self.add_main_option(
@@ -110,6 +123,7 @@ class UtterApplication(Adw.Application):
             destination_manager=dest_mgr,
             dispatch=_glib_dispatch,
         )
+        audio.set_notice_callback(self._controller.notify)
 
         # Keep single instance alive in background when window hides (ADR 0006)
         self.hold()
@@ -117,10 +131,14 @@ class UtterApplication(Adw.Application):
         self.sync_hold_shortcut()
 
     def sync_hold_shortcut(self) -> None:
-        """Start or stop the XDG GlobalShortcuts portal session for Hold mode."""
+        """Start or stop XDG GlobalShortcuts Hold mode without colliding with Toggle binding."""
         if self._controller is None:
             return
         if self._controller.settings.recording_mode == "hold":
+            if is_gnome_shortcut_installed():
+                # Avoid GNOME custom toggle shortcut stealing the exact same Super+Alt+Space chord
+                self._had_gnome_toggle_before_hold = True
+                remove_gnome_shortcut()
             if self._portal_hold is None:
                 self._portal_hold = PortalHoldShortcut(
                     on_press=self._on_portal_hold_press,
@@ -128,9 +146,13 @@ class UtterApplication(Adw.Application):
                     shortcut=self._controller.settings.shortcut,
                 )
             self._portal_hold.start()
-        elif self._portal_hold is not None:
-            self._portal_hold.stop()
-            self._portal_hold = None
+        else:
+            if self._portal_hold is not None:
+                self._portal_hold.stop()
+                self._portal_hold = None
+            if self._had_gnome_toggle_before_hold:
+                self._had_gnome_toggle_before_hold = False
+                install_gnome_shortcut(self._controller.settings.shortcut)
 
     def _on_portal_hold_press(self) -> None:
         if self._controller is None:
@@ -157,6 +179,9 @@ class UtterApplication(Adw.Application):
         return self._window
 
     def _on_window_close_request(self, _win: Any) -> bool:
+        # Never leave a live microphone recording invisibly in the background on window close
+        if self._controller is not None and self._controller.state == AppState.RECORDING:
+            self._controller.cancel()
         self._hide_window()
         return True  # Hide to background instead of destroying window
 
