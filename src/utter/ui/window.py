@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -46,6 +47,10 @@ from utter.ui.widgets.waveform import WaveformWidget  # noqa: E402
 CSS_PATH = Path(__file__).resolve().parent / "style.css"
 LOGO_SVG_PATH = Path(__file__).resolve().parents[3] / "data" / "icons" / f"{APP_ID}.svg"
 _LIVE_CARET = " ▍"
+HOLD_TAP_MODES: tuple[tuple[str, str], ...] = (
+    ("cancel", "Cancel quietly (default)"),
+    ("toggle", "Tap to toggle (experimental)"),
+)
 
 
 def load_app_css() -> None:
@@ -77,18 +82,27 @@ class UtterWindow(Adw.ApplicationWindow):
         on_hide_requested: Callable[[], None] | None = None,
         on_quit_requested: Callable[[], None] | None = None,
         on_mode_changed: Callable[[], None] | None = None,
+        on_hold_modifiers_released: Callable[[], None] | None = None,
+        on_hold_gesture_reset: Callable[[], None] | None = None,
+        get_hold_status: Callable[[], tuple[str, str]] | None = None,
     ) -> None:
         super().__init__(application=application)
         self._controller = controller
         self._on_hide = on_hide_requested or self.hide
         self._on_quit = on_quit_requested or application.quit
         self._on_mode_changed_cb = on_mode_changed
+        self._on_hold_modifiers_released = on_hold_modifiers_released
+        self._on_hold_gesture_reset = on_hold_gesture_reset
+        self._get_hold_status = get_hold_status
         self._timer_source_id: int | None = None
         self._caret_source_id: int | None = None
         self._copy_hide_source_id: int | None = None
         self._auto_deliver_source_id: int | None = None
+        self._empty_hide_source_id: int | None = None
         self._active_toast: Adw.Toast | None = None
         self._caret_visible = True
+        self._saw_hold_modifier = False
+        self._pressed_keyvals: set[int] = set()
         self._mic_devices: list[AudioDevice] = []
         self._tmux_panes: list[TmuxPane] = []
         self._updating_settings_ui = False
@@ -106,6 +120,8 @@ class UtterWindow(Adw.ApplicationWindow):
         self._vocab_entry: Gtk.Entry | None = None
         self._shortcut_row: Adw.ActionRow | None = None
         self._shortcut_btn: Gtk.Button | None = None
+        self._shortcut_chip: Gtk.Label | None = None
+        self._hold_tap_row: Adw.ComboRow | None = None
 
         self.set_title(APP_NAME)
         self.set_icon_name(APP_ID)
@@ -123,11 +139,14 @@ class UtterWindow(Adw.ApplicationWindow):
         self._nav_view.add(self._main_page)
         self._nav_view.connect("popped", self._on_nav_popped)
 
-        # Keyboard shortcuts: Ctrl+Enter, Esc, Space, Ctrl+,, Ctrl+H, Ctrl+Q
+        # Keyboard shortcuts: Ctrl+Enter, Esc, Space (Toggle only), Ctrl+,, Ctrl+H, Ctrl+Q
         key_ctrl = Gtk.EventControllerKey()
         key_ctrl.connect("key-pressed", self._on_key_pressed)
+        key_ctrl.connect("key-released", self._on_key_released)
+        key_ctrl.connect("modifiers", self._on_modifiers_changed)
         self.add_controller(key_ctrl)
 
+        self.connect("notify::is-active", self._on_is_active_changed)
         self.connect("destroy", lambda _w: self._cleanup_timers())
 
         # Subscribe to controller state, engine state, telemetry, audio levels, transcripts, notices
@@ -141,11 +160,19 @@ class UtterWindow(Adw.ApplicationWindow):
         self._sync_ui_for_state(controller.state)
         self._sync_engine_label(controller.engine_state)
 
+    def present_with_token(self, activation_token: str = "") -> None:
+        """Present window using Wayland xdg-activation token when available."""
+        if activation_token:
+            with contextlib.suppress(Exception):
+                self.set_startup_id(activation_token)
+        self.present()
+
     def _cleanup_timers(self) -> None:
         self._stop_timer()
         self._stop_caret_blink()
         self._cancel_copy_hide_timer()
         self._cancel_auto_deliver_timer()
+        self._cancel_empty_hide_timer()
 
     def _cancel_copy_hide_timer(self) -> None:
         if self._copy_hide_source_id is not None:
@@ -156,6 +183,11 @@ class UtterWindow(Adw.ApplicationWindow):
         if self._auto_deliver_source_id is not None:
             GLib.source_remove(self._auto_deliver_source_id)
             self._auto_deliver_source_id = None
+
+    def _cancel_empty_hide_timer(self) -> None:
+        if self._empty_hide_source_id is not None:
+            GLib.source_remove(self._empty_hide_source_id)
+            self._empty_hide_source_id = None
 
     def _on_nav_popped(self, _nav: Adw.NavigationView, page: Adw.NavigationPage) -> None:
         if page.get_title() == "Settings":
@@ -174,6 +206,8 @@ class UtterWindow(Adw.ApplicationWindow):
         self._vocab_entry = None
         self._shortcut_row = None
         self._shortcut_btn = None
+        self._shortcut_chip = None
+        self._hold_tap_row = None
 
     # ------------------------------------------------------------------
     # Main Page Layout (matches & elevates docs/design/utter_*/code.html)
@@ -437,7 +471,7 @@ class UtterWindow(Adw.ApplicationWindow):
         self._cancel_btn = Gtk.Button(label="Cancel")
         self._cancel_btn.add_css_class("utter-ghost-btn")
         _set_a11y_label(self._cancel_btn, "Cancel recording")
-        self._cancel_btn.connect("clicked", lambda _b: self._controller.cancel())
+        self._cancel_btn.connect("clicked", self._on_cancel_clicked)
         bar.set_start_widget(self._cancel_btn)
 
         self._stop_btn = Gtk.Button()
@@ -593,7 +627,7 @@ class UtterWindow(Adw.ApplicationWindow):
 
         mode_row = Adw.ActionRow(
             title="Mode",
-            subtitle="Toggle (recommended on GNOME) or portal Hold",
+            subtitle="Toggle or Hold (hold to talk, release to paste &amp; close)",
         )
         mode_group = Adw.ToggleGroup()
         mode_group.add(Adw.Toggle(name="toggle", label="Toggle"))
@@ -604,36 +638,38 @@ class UtterWindow(Adw.ApplicationWindow):
         mode_row.add_suffix(mode_group)
         rec_group.add(mode_row)
 
-        sc_status, sc_detail = gnome_shortcut_status()
-        sc_subtitle = (
-            "Shortcut target is missing or moved — click Repair"
-            if sc_status == "broken"
-            else "Toggle UTTER from anywhere on GNOME Wayland"
+        tap_labels = Gtk.StringList.new([lbl for _k, lbl in HOLD_TAP_MODES])
+        hold_tap_row = Adw.ComboRow(
+            title="Quick tap",
+            subtitle="What a brief tap under ~0.3 s does in Hold mode",
+            model=tap_labels,
         )
-        shortcut_row = Adw.ActionRow(
-            title="Global shortcut",
-            subtitle=sc_subtitle,
+        tap_idx = next(
+            (i for i, (k, _lbl) in enumerate(HOLD_TAP_MODES) if k == cfg.hold_tap_action),
+            0,
         )
+        hold_tap_row.set_selected(tap_idx)
+        hold_tap_row.connect("notify::selected", self._on_hold_tap_selected)
+        hold_tap_row.set_visible(cfg.recording_mode == "hold")
+        self._hold_tap_row = hold_tap_row
+        rec_group.add(hold_tap_row)
+
+        shortcut_row = Adw.ActionRow(title="Global shortcut")
         shortcut_suffix = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         shortcut_suffix.set_valign(Gtk.Align.CENTER)
         shortcut_chip = Gtk.Label(label=cfg.shortcut)
         shortcut_chip.add_css_class("utter-keycap")
-        btn_text = {
-            "installed": "Enabled ✓",
-            "broken": "Repair",
-            "missing": "Enable",
-        }[sc_status]
-        shortcut_btn = Gtk.Button(label=btn_text)
+        shortcut_btn = Gtk.Button(label="Enable")
         shortcut_btn.add_css_class("utter-secondary-pill")
-        if sc_status == "broken":
-            shortcut_btn.set_tooltip_text(sc_detail)
         shortcut_btn.connect("clicked", self._on_install_shortcut_clicked)
         self._shortcut_row = shortcut_row
         self._shortcut_btn = shortcut_btn
+        self._shortcut_chip = shortcut_chip
         shortcut_suffix.append(shortcut_chip)
         shortcut_suffix.append(shortcut_btn)
         shortcut_row.add_suffix(shortcut_suffix)
         rec_group.add(shortcut_row)
+        self.sync_shortcut_row_status()
 
         autostart_row = Adw.SwitchRow(
             title="Start in background at login",
@@ -977,13 +1013,21 @@ class UtterWindow(Adw.ApplicationWindow):
             self._controller.update_settings(reload_model_if_changed=False)
             self._rebuild_vocab_chips()
 
+    def _on_cancel_clicked(self, _btn: Gtk.Button) -> None:
+        if self._on_hold_gesture_reset is not None:
+            self._on_hold_gesture_reset()
+        self._controller.cancel()
+
     def _on_install_shortcut_clicked(self, _btn: Gtk.Button) -> None:
+        if self._controller.settings.recording_mode == "hold":
+            # In Hold mode, reconnect the portal instead of installing a conflicting Toggle key
+            if self._on_mode_changed_cb is not None:
+                self._on_mode_changed_cb()
+            self.sync_shortcut_row_status()
+            return
         ok, msg = install_gnome_shortcut(self._controller.settings.shortcut)
         if ok:
-            if self._shortcut_btn is not None:
-                self._shortcut_btn.set_label("Enabled ✓")
-            if self._shortcut_row is not None:
-                self._shortcut_row.set_subtitle("Toggle UTTER from anywhere on GNOME Wayland")
+            self.sync_shortcut_row_status()
         self.show_toast(msg)
 
     def _on_autostart_toggled(self, row: Adw.SwitchRow, _pspec: Any) -> None:
@@ -1050,8 +1094,10 @@ class UtterWindow(Adw.ApplicationWindow):
         *,
         subtitle: str = "",
     ) -> Adw.SwitchRow:
-        row = Adw.SwitchRow(title=title, subtitle=subtitle) if subtitle else Adw.SwitchRow(
-            title=title
+        row = (
+            Adw.SwitchRow(title=title, subtitle=subtitle)
+            if subtitle
+            else Adw.SwitchRow(title=title)
         )
         row.set_active(active)
         row.connect(
@@ -1083,15 +1129,51 @@ class UtterWindow(Adw.ApplicationWindow):
         if name in ("toggle", "hold"):
             self._controller.settings.recording_mode = str(name)
             self._mode_chip.set_text(self._format_mode_chip())
+            if self._hold_tap_row is not None:
+                self._hold_tap_row.set_visible(name == "hold")
             self._controller.update_settings(reload_model_if_changed=False)
             if self._on_mode_changed_cb is not None:
                 self._on_mode_changed_cb()
-            self._sync_shortcut_row_status()
+            self.sync_shortcut_row_status()
 
-    def _sync_shortcut_row_status(self) -> None:
+    def _on_hold_tap_selected(self, row: Adw.ComboRow, _pspec: Any) -> None:
+        if self._updating_settings_ui:
+            return
+        idx = int(row.get_selected())
+        if 0 <= idx < len(HOLD_TAP_MODES):
+            self._controller.settings.hold_tap_action = HOLD_TAP_MODES[idx][0]
+            self._controller.update_settings(reload_model_if_changed=False)
+
+    def sync_shortcut_row_status(self) -> None:
         if self._shortcut_btn is None or self._shortcut_row is None:
             return
+        if self._controller.settings.recording_mode == "hold":
+            portal_state, trigger = (
+                self._get_hold_status() if self._get_hold_status is not None else ("ready", "")
+            )
+            if portal_state == "ready":
+                self._shortcut_btn.set_label("Hold active ✓")
+                self._shortcut_btn.set_sensitive(False)
+                self._shortcut_row.set_subtitle("Hold to talk, release to paste &amp; close")
+                self._shortcut_btn.set_tooltip_text(trigger)
+            elif portal_state in ("creating", "binding"):
+                self._shortcut_btn.set_label("Connecting…")
+                self._shortcut_btn.set_sensitive(False)
+                self._shortcut_row.set_subtitle("Connecting to GNOME GlobalShortcuts portal…")
+                self._shortcut_btn.set_tooltip_text("")
+            else:
+                self._shortcut_btn.set_label("Reconnect")
+                self._shortcut_btn.set_sensitive(True)
+                self._shortcut_row.set_subtitle(
+                    "Hold portal unavailable — Toggle fallback active; click Reconnect"
+                )
+                self._shortcut_btn.set_tooltip_text("Retry connecting to GNOME GlobalShortcuts")
+            if self._shortcut_chip is not None:
+                self._shortcut_chip.set_tooltip_text(trigger or self._controller.settings.shortcut)
+            return
+
         sc_status, sc_detail = gnome_shortcut_status()
+        self._shortcut_btn.set_sensitive(True)
         self._shortcut_btn.set_label(
             {
                 "installed": "Enabled ✓",
@@ -1105,6 +1187,8 @@ class UtterWindow(Adw.ApplicationWindow):
             else "Toggle UTTER from anywhere on GNOME Wayland"
         )
         self._shortcut_btn.set_tooltip_text(sc_detail if sc_status == "broken" else "")
+        if self._shortcut_chip is not None:
+            self._shortcut_chip.set_tooltip_text(self._controller.settings.shortcut)
 
     def _on_model_selected(self, row: Adw.ComboRow, _pspec: Any) -> None:
         if self._updating_settings_ui:
@@ -1344,6 +1428,8 @@ class UtterWindow(Adw.ApplicationWindow):
             self._cancel_copy_hide_timer()
         if state != AppState.REVIEW:
             self._cancel_auto_deliver_timer()
+        if state != AppState.IDLE:
+            self._cancel_empty_hide_timer()
         self._error_box.set_visible(state == AppState.ERROR)
 
         for cls in ("recording-active", "finalizing-active", "review-active"):
@@ -1351,6 +1437,7 @@ class UtterWindow(Adw.ApplicationWindow):
         self._status_label.remove_css_class("finalizing")
 
         if state == AppState.IDLE:
+            self._saw_hold_modifier = False
             self._status_row.set_visible(True)
             self._status_dot.set_visible(True)
             self._spinner.set_visible(False)
@@ -1370,8 +1457,12 @@ class UtterWindow(Adw.ApplicationWindow):
             self._review_meta_row.set_visible(False)
             self._footer_stack.set_visible(True)
             self._footer_stack.set_visible_child_name("idle")
+            if self._controller.should_auto_hide_empty and self.get_visible():
+                self._cancel_empty_hide_timer()
+                self._empty_hide_source_id = GLib.timeout_add(1100, self._finish_empty_hide)
 
         elif state == AppState.RECORDING:
+            self._saw_hold_modifier = False
             # Always bring Main page forward so global hotkey never records behind Settings/History
             if self._nav_view.get_visible_page() != self._main_page:
                 self._nav_view.pop_to_page(self._main_page)
@@ -1448,10 +1539,11 @@ class UtterWindow(Adw.ApplicationWindow):
             self._review_meta_row.set_visible(True)
             self._footer_stack.set_visible(True)
             self._footer_stack.set_visible_child_name("review")
-            self._text_view.grab_focus()
             if self._controller.should_auto_deliver_review() and self.get_editor_text().strip():
                 self._cancel_auto_deliver_timer()
                 self._auto_deliver_source_id = GLib.idle_add(self._auto_deliver_if_in_review)
+            else:
+                self._text_view.grab_focus()
 
         elif state == AppState.COPIED:
             self._status_row.set_visible(False)
@@ -1585,6 +1677,7 @@ class UtterWindow(Adw.ApplicationWindow):
         if self._controller.state != AppState.REVIEW or not self._copy_btn.get_sensitive():
             return
         text = self.get_editor_text()
+        is_hold = self._controller.is_hold_session
         self._copy_btn.set_sensitive(False)
 
         if self._controller.settings.destination == "autopaste":
@@ -1592,20 +1685,28 @@ class UtterWindow(Adw.ApplicationWindow):
             def on_done(res: DeliveryResult) -> None:
                 self._copy_btn.set_sensitive(True)
                 if res.ok:
-                    if self.get_visible():
+                    if not self.get_visible():
+                        self._controller.complete_copied_cycle()
+                    elif is_hold and not res.error_detail:
+                        # Hold mode: paste & close silently without toast dwell
+                        self._controller.complete_copied_cycle()
+                        self._on_hide()
+                    else:
                         self.show_toast(res.message)
                         delay = 2000 if res.error_detail else 650
                         self._schedule_copy_hide(delay)
-                    else:
-                        self._controller.complete_copied_cycle()
 
             self._controller.deliver_transcript_async(text, on_done)
             return
 
         res = self._controller.copy_transcript(text)
         if res.ok:
-            self.show_toast(res.message)
-            self._schedule_copy_hide(650)
+            if is_hold:
+                self._controller.complete_copied_cycle()
+                self._on_hide()
+            else:
+                self.show_toast(res.message)
+                self._schedule_copy_hide(650)
         else:
             self._copy_btn.set_sensitive(True)
 
@@ -1615,6 +1716,12 @@ class UtterWindow(Adw.ApplicationWindow):
             return False
         self._controller.complete_copied_cycle()
         self._on_hide()
+        return False
+
+    def _finish_empty_hide(self) -> bool:
+        self._empty_hide_source_id = None
+        if self._controller.state == AppState.IDLE and self._controller.should_auto_hide_empty:
+            self._on_hide()
         return False
 
     def _on_error_retry_clicked(self, _btn: Gtk.Button) -> None:
@@ -1653,6 +1760,50 @@ class UtterWindow(Adw.ApplicationWindow):
         self._status_right.set_text(f"{mins:02d}:{secs:02d}")
         return True
 
+    def _on_is_active_changed(self, _win: Any, _pspec: Any) -> None:
+        if not self.is_active():
+            self._pressed_keyvals.clear()
+            return
+        # When UTTER gains focus during a Hold recording, check if Super/Alt is currently held
+        if self._controller.state == AppState.RECORDING and self._controller.is_hold_session:
+            display = Gdk.Display.get_default()
+            seat = display.get_default_seat() if display is not None else None
+            kbd = seat.get_keyboard() if seat is not None else None
+            if kbd is not None:
+                self._check_hold_modifiers(kbd.get_modifier_state())
+
+    def _check_hold_modifiers(self, state: Gdk.ModifierType) -> None:
+        if self._controller.state != AppState.RECORDING or not self._controller.is_hold_session:
+            self._saw_hold_modifier = False
+            return
+        mod_mask = (
+            Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.META_MASK
+        )
+        if bool(state & mod_mask):
+            self._saw_hold_modifier = True
+        elif self._saw_hold_modifier:
+            self._saw_hold_modifier = False
+            if self._on_hold_modifiers_released is not None:
+                self._on_hold_modifiers_released()
+
+    def _on_modifiers_changed(
+        self,
+        _ctrl: Gtk.EventControllerKey,
+        state: Gdk.ModifierType,
+    ) -> bool:
+        self._check_hold_modifiers(state)
+        return False
+
+    def _on_key_released(
+        self,
+        _ctrl: Gtk.EventControllerKey,
+        keyval: int,
+        _keycode: int,
+        state: Gdk.ModifierType,
+    ) -> None:
+        self._pressed_keyvals.discard(keyval)
+        self._check_hold_modifiers(state)
+
     def _on_key_pressed(
         self,
         _ctrl: Gtk.EventControllerKey,
@@ -1660,6 +1811,12 @@ class UtterWindow(Adw.ApplicationWindow):
         _keycode: int,
         state: Gdk.ModifierType,
     ) -> bool:
+        # Ignore OS key auto-repeat for app-level shortcut triggers
+        is_repeat = keyval in self._pressed_keyvals
+        self._pressed_keyvals.add(keyval)
+        if is_repeat:
+            return False
+
         ctrl_held = bool(state & Gdk.ModifierType.CONTROL_MASK)
         any_mod = bool(
             state
@@ -1699,6 +1856,8 @@ class UtterWindow(Adw.ApplicationWindow):
                 return True
             st = self._controller.state
             if st in (AppState.RECORDING, AppState.FINALIZING):
+                if self._on_hold_gesture_reset is not None:
+                    self._on_hold_gesture_reset()
                 self._controller.cancel()
             elif st == AppState.ERROR:
                 self._controller.dismiss_error()
@@ -1711,6 +1870,7 @@ class UtterWindow(Adw.ApplicationWindow):
             and not any_mod
             and on_main
             and self._controller.state == AppState.IDLE
+            and self._controller.settings.recording_mode != "hold"
         ):
             self._controller.start_recording()
             return True

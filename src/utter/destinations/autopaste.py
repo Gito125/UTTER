@@ -301,7 +301,11 @@ class AutoPasteDestination:
         clipboard: ClipboardDestination | None = None,
         injector: KeyInjectorProtocol | None = None,
         before_paste: Callable[[], None] | None = None,
+        are_modifiers_held: Callable[[], bool] | None = None,
         focus_delay_s: float = 0.35,
+        modifier_wait_timeout_s: float = 1.5,
+        modifier_poll_s: float = 0.02,
+        modifier_settle_s: float = 0.06,
     ) -> None:
         self._paste_mode = paste_mode if paste_mode in PASTE_MODE_KEYS else "universal"
         self._clipboard = clipboard or ClipboardDestination(
@@ -309,7 +313,11 @@ class AutoPasteDestination:
         )
         self._injector: KeyInjectorProtocol = injector or PortalRemoteDesktopInjector()
         self._before_paste = before_paste
+        self._are_modifiers_held = are_modifiers_held
         self._focus_delay_s = focus_delay_s
+        self._modifier_wait_timeout_s = modifier_wait_timeout_s
+        self._modifier_poll_s = modifier_poll_s
+        self._modifier_settle_s = modifier_settle_s
 
     @property
     def name(self) -> str:
@@ -337,6 +345,21 @@ class AutoPasteDestination:
                 message="Copied (Auto-Paste unavailable — press Ctrl+Shift+V)",
                 error_detail=auth_msg,
             )
+
+        # Step 2.5: Wait until Super/Alt modifiers are released so injected Ctrl+V never turns
+        # into a mangled Super+Alt+Ctrl+V GNOME shortcut!
+        if self._are_modifiers_held is not None and self._are_modifiers_held():
+            deadline = time.monotonic() + self._modifier_wait_timeout_s
+            while self._are_modifiers_held():
+                if time.monotonic() >= deadline:
+                    return DeliveryResult(
+                        ok=True,
+                        message="Copied (keys still held — paste with Ctrl+V)",
+                        error_detail="Super/Alt modifiers still held after timeout.",
+                    )
+                time.sleep(self._modifier_poll_s)
+            if self._modifier_settle_s > 0:
+                time.sleep(self._modifier_settle_s)
 
         # Step 3: Hide UTTER so GNOME restores focus to the open agy/CLI window
         if self._before_paste is not None:

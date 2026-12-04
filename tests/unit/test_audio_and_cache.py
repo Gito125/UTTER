@@ -27,11 +27,14 @@ def test_monitor_and_virtual_sources_are_filtered_out() -> None:
     assert is_monitor_or_virtual_source("node_1", "Monitor of Built-in Audio") is True
     assert is_monitor_or_virtual_source("auto_null", "Dummy Output") is True
     assert is_monitor_or_virtual_source("virt_mic", "Virtual", media_class="Audio/Source/Virtual")
-    assert is_monitor_or_virtual_source(
-        "alsa_input.pci-0000_00_1f.3.analog-stereo",
-        "Built-in Audio Analog Stereo",
-        media_class="Audio/Source",
-    ) is False
+    assert (
+        is_monitor_or_virtual_source(
+            "alsa_input.pci-0000_00_1f.3.analog-stereo",
+            "Built-in Audio Analog Stereo",
+            media_class="Audio/Source",
+        )
+        is False
+    )
 
 
 def test_microphone_ranking_prefers_wideband_over_bluetooth() -> None:
@@ -175,7 +178,7 @@ def test_history_trim_enforces_lower_limit(tmp_path: Path) -> None:
 
 def test_shortcut_command_parser_and_shebang_health(tmp_path: Path) -> None:
     assert (
-        extract_command_executable('\'"/home/user/.local/bin/utter" --toggle\'')
+        extract_command_executable("'\"/home/user/.local/bin/utter\" --toggle'")
         == "/home/user/.local/bin/utter"
     )
     broken_script = tmp_path / "utter-broken"

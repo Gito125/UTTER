@@ -30,6 +30,7 @@ def test_settings_toml_round_trip(tmp_path: Path) -> None:
     s = UtterSettings(
         microphone="alsa_input.pci-0000_00_1f.3.analog-stereo",
         recording_mode="hold",
+        hold_tap_action="toggle",
         model_profile="whisper-small",
         idle_unload_minutes=5,
         keep_history=True,
@@ -40,6 +41,7 @@ def test_settings_toml_round_trip(tmp_path: Path) -> None:
 
     assert loaded.microphone == s.microphone
     assert loaded.recording_mode == "hold"
+    assert loaded.hold_tap_action == "toggle"
     assert loaded.model_profile == "whisper-small"
     assert loaded.active_profile.engine == "faster-whisper"
     assert loaded.active_profile.model_id == "small.en"
@@ -48,9 +50,12 @@ def test_settings_toml_round_trip(tmp_path: Path) -> None:
     assert loaded.history_limit == 15
 
 
-def test_unknown_profile_falls_back_to_default() -> None:
-    loaded = UtterSettings.from_dict({"engine": {"profile": "deleted-model"}})
+def test_unknown_profile_and_hold_tap_action_fall_back_to_defaults() -> None:
+    loaded = UtterSettings.from_dict(
+        {"engine": {"profile": "deleted-model"}, "recording": {"hold_tap_action": "bogus"}}
+    )
     assert loaded.model_profile == DEFAULT_PROFILE_KEY
+    assert loaded.hold_tap_action == "cancel"
 
 
 def test_session_partials_final_and_ram_cleanup() -> None:
