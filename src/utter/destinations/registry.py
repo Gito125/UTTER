@@ -54,8 +54,14 @@ DEFAULT_DESTINATION_KEY = "clipboard"
 class DestinationManager:
     """Resolves the active `DestinationAdapter` and keeps portal sessions warm."""
 
-    def __init__(self, *, before_paste: Callable[[], None] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        before_paste: Callable[[], None] | None = None,
+        are_modifiers_held: Callable[[], bool] | None = None,
+    ) -> None:
         self._before_paste = before_paste
+        self._are_modifiers_held = are_modifiers_held
         self._portal_injector = PortalRemoteDesktopInjector()
 
     def set_before_paste(self, callback: Callable[[], None] | None) -> None:
@@ -72,6 +78,7 @@ class DestinationManager:
                 paste_mode=settings.paste_shortcut,
                 injector=self._portal_injector,
                 before_paste=self._before_paste,
+                are_modifiers_held=self._are_modifiers_held,
             )
         if key == "tmux":
             return TmuxDestination(target_pane=settings.tmux_target)

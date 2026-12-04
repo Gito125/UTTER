@@ -90,6 +90,7 @@ class UtterSettings:
     # Recording
     microphone: str = ""  # empty = System Default
     recording_mode: str = "toggle"  # "toggle" | "hold"
+    hold_tap_action: str = "cancel"  # "cancel" | "toggle" (experimental hybrid tap-to-toggle)
     shortcut: str = "Super+Alt+Space"
     autostart_at_login: bool = False
 
@@ -139,6 +140,7 @@ class UtterSettings:
             "recording": {
                 "microphone": self.microphone,
                 "mode": self.recording_mode,
+                "hold_tap_action": self.hold_tap_action,
                 "shortcut": self.shortcut,
                 "autostart_at_login": self.autostart_at_login,
             },
@@ -186,6 +188,10 @@ class UtterSettings:
         if mode not in ("toggle", "hold"):
             mode = "toggle"
 
+        hold_tap = str(rec.get("hold_tap_action", defaults.hold_tap_action))
+        if hold_tap not in ("cancel", "toggle"):
+            hold_tap = "cancel"
+
         dest = str(handoff.get("destination", defaults.destination))
         if dest not in ("clipboard", "autopaste", "tmux"):
             dest = "clipboard"
@@ -200,6 +206,7 @@ class UtterSettings:
         return cls(
             microphone=str(rec.get("microphone", defaults.microphone)),
             recording_mode=mode,
+            hold_tap_action=hold_tap,
             shortcut=str(rec.get("shortcut", defaults.shortcut)),
             autostart_at_login=bool(rec.get("autostart_at_login", defaults.autostart_at_login)),
             model_profile=profile_key,

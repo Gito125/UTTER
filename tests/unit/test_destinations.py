@@ -244,9 +244,82 @@ def test_auto_deliver_on_stop_and_toggle_key_repeat_debounce() -> None:
     assert _state() == AppState.IDLE
     assert notices and "No speech" in notices[-1]
 
-    # Quick tap in Hold mode (< 0.25 s) emits a clear Hold-mode hint
+    # Quick tap in Hold mode (< 0.25 s) emits a clear Hold-mode hint & marks empty auto-hide
     ctrl.settings.recording_mode = "hold"
-    ctrl.start_recording()
-    ctrl.stop_recording()
+    ctrl.settings.auto_deliver_on_stop = False
+    ctrl.start_recording(origin="hold")
+    assert ctrl.should_auto_deliver_review() is True  # Hold always auto-delivers!
+    ctrl.stop_hold_recording()
     assert _state() == AppState.IDLE
+    assert ctrl.should_auto_hide_empty is True
     assert notices and "Hold Super+Alt+Space" in notices[-1]
+
+    # Button/Toggle recording is NEVER stopped by stop_hold_recording(), and Toggle obeys opt-in
+    ctrl.start_recording(origin="button")
+    assert ctrl.should_auto_deliver_review() is False
+    assert ctrl.stop_hold_recording() is False
+    assert _state() == AppState.RECORDING
+    ctrl.cancel()
+
+    # cancel_hold_tap() quietly cancels Hold session without toast
+    notices_before = len(notices)
+    ctrl.start_recording(origin="hold")
+    assert ctrl.cancel_hold_tap() is True
+    assert _state() == AppState.IDLE
+    assert ctrl.should_auto_hide_empty is False
+    assert len(notices) == notices_before
+
+    # Hold mode enforces 10-minute cap (600s), while Toggle allows > 600s (up to 30 min)
+    ctrl.start_recording(origin="hold")
+    assert ctrl.session is not None
+    # Simulate 601 seconds of audio (32000 bytes/sec * 601)
+    ctrl.session.pcm_buffer.extend(b"\x01\x00" * (16000 * 600))
+    ctrl._on_audio_pcm(b"\x01\x00" * 16000)
+    assert any("10-minute Hold limit" in n for n in notices)
+    ctrl.cancel()
+
+
+def test_autopaste_waits_for_modifiers_release_and_times_out_safely() -> None:
+    clip = _FakeClipboard()
+    inj = _FakeInjector(authorized=True)
+    hidden: list[bool] = []
+    checks = iter([True, True, False, False])
+
+    dest = AutoPasteDestination(
+        paste_mode="ctrl_v",
+        clipboard=clip,  # type: ignore[arg-type]
+        injector=inj,
+        before_paste=lambda: hidden.append(True),
+        are_modifiers_held=lambda: next(checks, False),
+        focus_delay_s=0.0,
+        modifier_wait_timeout_s=0.5,
+        modifier_poll_s=0.005,
+        modifier_settle_s=0.0,
+    )
+    res = dest.deliver("Wait for Super and Alt")
+    assert res.ok is True
+    assert "Pasted" in res.message
+    assert hidden == [True]
+    assert inj.chords == [(KEY_LEFTCTRL, KEY_V)]
+
+    # If modifiers remain stuck past timeout, fall back to clipboard without injecting chord
+    clip2 = _FakeClipboard()
+    inj2 = _FakeInjector(authorized=True)
+    hidden2: list[bool] = []
+    dest_stuck = AutoPasteDestination(
+        paste_mode="ctrl_v",
+        clipboard=clip2,  # type: ignore[arg-type]
+        injector=inj2,
+        before_paste=lambda: hidden2.append(True),
+        are_modifiers_held=lambda: True,
+        focus_delay_s=0.0,
+        modifier_wait_timeout_s=0.02,
+        modifier_poll_s=0.005,
+        modifier_settle_s=0.0,
+    )
+    res2 = dest_stuck.deliver("Do not send mangled chord")
+    assert res2.ok is True
+    assert "Copied" in res2.message
+    assert clip2.copied == ["Do not send mangled chord"]
+    assert hidden2 == []
+    assert inj2.chords == []

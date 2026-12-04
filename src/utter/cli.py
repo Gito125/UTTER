@@ -44,6 +44,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Register UTTER's global Super+Alt+Space toggle shortcut in GNOME and exit.",
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Force --install-shortcut even when UTTER is configured for Hold mode.",
+    )
     return parser
 
 
@@ -58,6 +63,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         from utter.system.shortcuts import install_gnome_shortcut
 
         cfg = load_settings()
+        if cfg.recording_mode == "hold" and not args.force:
+            print(
+                "Skipped GNOME Toggle shortcut: UTTER is in Hold mode "
+                "(managed by GlobalShortcuts portal; pass --force to override)."
+            )
+            return 0
         ok, msg = install_gnome_shortcut(cfg.shortcut)
         print(msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1

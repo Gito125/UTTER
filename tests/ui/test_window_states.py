@@ -216,4 +216,33 @@ def test_window_renders_all_six_states_and_subpages(tmp_path: Path) -> None:
     win._nav_view.pop()
     assert win._nav_view.get_visible_page() == win._main_page
 
+    # Hold-mode UI guards: bare Space disabled in Hold mode, enabled in Toggle mode
+    from gi.repository import Gdk
+
+    ctrl.settings.recording_mode = "hold"
+    win._pressed_keyvals.clear()
+    handled_hold_space = win._on_key_pressed(None, Gdk.KEY_space, 0, Gdk.ModifierType(0))  # type: ignore[arg-type]
+    assert handled_hold_space is False
+    assert ctrl.state == AppState.IDLE
+
+    ctrl.settings.recording_mode = "toggle"
+    win._pressed_keyvals.clear()
+    handled_toggle_space = win._on_key_pressed(None, Gdk.KEY_space, 0, Gdk.ModifierType(0))  # type: ignore[arg-type]
+    assert handled_toggle_space is True
+    assert ctrl.state == AppState.RECORDING
+    # Repeated key-press while key is held down is ignored
+    assert win._on_key_pressed(None, Gdk.KEY_space, 0, Gdk.ModifierType(0)) is False  # type: ignore[arg-type]
+    win._on_key_released(None, Gdk.KEY_space, 0, Gdk.ModifierType(0))  # type: ignore[arg-type]
+    ctrl.cancel()
+
+    # Settings Quick-tap row visibility & Hold shortcut row status
+    ctrl.settings.recording_mode = "hold"
+    win._open_settings()
+    assert win._hold_tap_row is not None
+    assert win._hold_tap_row.get_visible() is True
+    assert win._shortcut_btn is not None
+    assert win._shortcut_btn.get_label() == "Hold active ✓"
+    assert win._shortcut_btn.get_sensitive() is False
+    win._nav_view.pop()
+
     win.destroy()

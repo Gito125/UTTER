@@ -82,9 +82,7 @@ def is_monitor_or_virtual_source(
         return True
     if any(tok in low_node for tok in ("auto_null", "dummy", "null_sink", "easyeffects_sink")):
         return True
-    return bool(
-        low_cls and ("virtual" in low_cls or "stream/" in low_cls or "sink" in low_cls)
-    )
+    return bool(low_cls and ("virtual" in low_cls or "stream/" in low_cls or "sink" in low_cls))
 
 
 def classify_and_score_microphone(

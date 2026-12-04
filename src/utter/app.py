@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import logging.handlers
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from utter import APP_ID, APP_NAME, __version__  # noqa: E402
 from utter.audio.capture import GStreamerAudioCapture  # noqa: E402
 from utter.config.settings import default_log_path, load_settings  # noqa: E402
 from utter.core.controller import UtterController  # noqa: E402
+from utter.core.hold_gesture import HoldGestureSummary  # noqa: E402
 from utter.core.state import AppState  # noqa: E402
 from utter.destinations.clipboard import ClipboardDestination  # noqa: E402
 from utter.destinations.registry import DestinationManager  # noqa: E402
@@ -65,6 +67,37 @@ def _glib_dispatch(fn: Any) -> None:
     GLib.idle_add(lambda: (fn(), False)[1])
 
 
+def _are_hold_modifiers_held() -> bool:
+    """Thread-safe query of whether Super/Alt/Meta are currently held on the GTK seat."""
+    done = threading.Event()
+    held = False
+
+    def _query() -> bool:
+        nonlocal held
+        try:
+            display = Gdk.Display.get_default()
+            seat = display.get_default_seat() if display is not None else None
+            kbd = seat.get_keyboard() if seat is not None else None
+            if kbd is not None:
+                state = kbd.get_modifier_state()
+                held = bool(
+                    state
+                    & (
+                        Gdk.ModifierType.SUPER_MASK
+                        | Gdk.ModifierType.ALT_MASK
+                        | Gdk.ModifierType.META_MASK
+                    )
+                )
+        except Exception:
+            held = False
+        done.set()
+        return False
+
+    GLib.idle_add(_query)
+    done.wait(timeout=0.1)
+    return held
+
+
 class UtterApplication(Adw.Application):
     """Single-instance GNOME desktop application handling `--toggle` and `--show`."""
 
@@ -77,6 +110,11 @@ class UtterApplication(Adw.Application):
         self._controller: UtterController | None = None
         self._portal_hold: PortalHoldShortcut | None = None
         self._background_held = False
+        self._pending_hold_start = False
+        self._pending_hold_token = ""
+        self._hybrid_toggle_active = False
+        self._suppress_next_hold_release = False
+        self._hold_repeat_warned = False
 
         self.add_main_option(
             "toggle",
@@ -123,6 +161,7 @@ class UtterApplication(Adw.Application):
         clipboard = ClipboardDestination()
         dest_mgr = DestinationManager(
             before_paste=lambda: _glib_dispatch(self._hide_window),
+            are_modifiers_held=_are_hold_modifiers_held,
         )
         self._controller = UtterController(
             settings=settings,
@@ -131,6 +170,7 @@ class UtterApplication(Adw.Application):
             destination_manager=dest_mgr,
             dispatch=_glib_dispatch,
         )
+        self._controller.sm.on_state_change(self._on_controller_state_changed)
         audio.set_notice_callback(self._controller.notify)
 
         # Keep single instance alive in background when window hides (ADR 0006)
@@ -138,15 +178,25 @@ class UtterApplication(Adw.Application):
         self._background_held = True
         self.sync_hold_shortcut()
 
+    def _on_controller_state_changed(self, _prev: AppState, current: AppState) -> None:
+        if current == AppState.IDLE and self._pending_hold_start:
+            token = self._pending_hold_token
+            self._pending_hold_start = False
+            self._pending_hold_token = ""
+            if self._portal_hold is not None and self._portal_hold.is_held:
+                self._on_portal_hold_press(token)
+
     def sync_hold_shortcut(self) -> None:
         """Start or stop XDG GlobalShortcuts Hold mode and keep Toggle shortcut in sync."""
         if self._controller is None:
             return
         if self._controller.settings.recording_mode == "hold":
             cleanup_stale_utter_shortcuts()
+            removed_toggle = False
             if is_gnome_shortcut_installed():
-                # Avoid GNOME custom toggle shortcut stealing the exact same Super+Alt+Space chord
+                # Temporarily free Super+Alt+Space so GNOME lets GlobalShortcuts claim it cleanly
                 remove_gnome_shortcut()
+                removed_toggle = True
             if self._portal_hold is None:
                 self._portal_hold = PortalHoldShortcut(
                     on_press=self._on_portal_hold_press,
@@ -156,30 +206,121 @@ class UtterApplication(Adw.Application):
                 )
             ok = self._portal_hold.start()
             if not ok:
+                if removed_toggle or not is_gnome_shortcut_installed():
+                    install_gnome_shortcut(self._controller.settings.shortcut)
                 self._controller.notify(
-                    "Hold mode portal unavailable — switch to Toggle mode for Super+Alt+Space."
+                    "Hold mode portal unavailable — Toggle shortcut kept active."
                 )
         else:
+            self._pending_hold_start = False
+            self._pending_hold_token = ""
+            self._hybrid_toggle_active = False
+            self._suppress_next_hold_release = False
             if self._portal_hold is not None:
                 self._portal_hold.stop()
                 self._portal_hold = None
             if not is_gnome_shortcut_installed():
                 install_gnome_shortcut(self._controller.settings.shortcut)
+        if self._window is not None:
+            self._window.sync_shortcut_row_status()
 
-    def _on_portal_hold_status(self, _ok: bool, message: str) -> None:
-        if self._controller is not None:
-            self._controller.notify(message)
+    def _portal_hold_status_info(self) -> tuple[str, str]:
+        """Expose current Hold portal state & bound trigger to Settings UI."""
+        if self._portal_hold is None:
+            return "idle", ""
+        return self._portal_hold.state, self._portal_hold.bound_trigger
 
-    def _on_portal_hold_press(self) -> None:
-        if self._controller is None or self._controller.state == AppState.RECORDING:
+    def _on_portal_hold_status(self, ok: bool, message: str) -> None:
+        if self._controller is None:
             return
-        win = self._ensure_window()
-        win.present()
-        self._controller.start_recording()
+        if ok:
+            # Ensure no conflicting Toggle binding remains once Hold is confirmed active
+            if is_gnome_shortcut_installed():
+                remove_gnome_shortcut()
+            if (
+                self._portal_hold is not None
+                and not self._portal_hold.repeat_enabled
+                and not self._hold_repeat_warned
+            ):
+                self._hold_repeat_warned = True
+                self._controller.notify(
+                    "Keyboard repeat is off — Hold mode uses Tap-to-Toggle fallback."
+                )
+            else:
+                self._controller.notify(message)
+        else:
+            # Never leave the user with zero working global shortcut if Hold fails
+            if not is_gnome_shortcut_installed():
+                install_gnome_shortcut(self._controller.settings.shortcut)
+            self._controller.notify(message)
+        if self._window is not None:
+            self._window.sync_shortcut_row_status()
 
-    def _on_portal_hold_release(self) -> None:
-        if self._controller is not None and self._controller.state == AppState.RECORDING:
-            self._controller.stop_recording()
+    def _on_portal_hold_press(self, activation_token: str = "") -> None:
+        if self._controller is None:
+            return
+
+        # Hybrid tap-to-toggle: 2nd press stops the hands-free recording
+        if self._hybrid_toggle_active and self._controller.state == AppState.RECORDING:
+            self._hybrid_toggle_active = False
+            self._suppress_next_hold_release = True
+            self._controller.stop_hold_recording()
+            return
+
+        # Press arrived while previous clip is finalizing or delivering -> queue it!
+        if self._controller.state in (AppState.FINALIZING, AppState.COPIED):
+            self._pending_hold_start = True
+            self._pending_hold_token = activation_token
+            return
+
+        if self._controller.state == AppState.RECORDING:
+            return
+
+        self._suppress_next_hold_release = False
+        self._hybrid_toggle_active = False
+        win = self._ensure_window()
+        # Start audio capture BEFORE presenting window so first syllable is never clipped
+        self._controller.start_recording(origin="hold")
+        win.present_with_token(activation_token)
+
+    def _on_portal_hold_release(self, summary: HoldGestureSummary) -> None:
+        self._pending_hold_start = False
+        self._pending_hold_token = ""
+
+        if self._suppress_next_hold_release:
+            self._suppress_next_hold_release = False
+            return
+
+        if (
+            self._controller is None
+            or self._controller.state != AppState.RECORDING
+            or self._controller.recording_origin != "hold"
+        ):
+            return
+
+        if summary.kind == "tap":
+            repeat_off = self._portal_hold is not None and not self._portal_hold.repeat_enabled
+            effective_tap = "toggle" if repeat_off else self._controller.settings.hold_tap_action
+            if effective_tap == "toggle":
+                self._hybrid_toggle_active = True
+                return
+            self._controller.cancel_hold_tap()
+            self._hide_window()
+            return
+
+        self._controller.stop_hold_recording()
+
+    def _on_window_modifiers_released(self) -> None:
+        if self._portal_hold is not None and self._portal_hold.is_held:
+            self._portal_hold.notify_modifiers_released()
+
+    def _on_window_gesture_reset(self) -> None:
+        self._pending_hold_start = False
+        self._pending_hold_token = ""
+        self._hybrid_toggle_active = False
+        self._suppress_next_hold_release = False
+        if self._portal_hold is not None:
+            self._portal_hold.reset_gesture()
 
     def _ensure_window(self) -> UtterWindow:
         if self._window is None:
@@ -190,11 +331,15 @@ class UtterApplication(Adw.Application):
                 on_hide_requested=self._hide_window,
                 on_quit_requested=self._quit_cleanly,
                 on_mode_changed=self.sync_hold_shortcut,
+                on_hold_modifiers_released=self._on_window_modifiers_released,
+                on_hold_gesture_reset=self._on_window_gesture_reset,
+                get_hold_status=self._portal_hold_status_info,
             )
             self._window.connect("close-request", self._on_window_close_request)
         return self._window
 
     def _on_window_close_request(self, _win: Any) -> bool:
+        self._on_window_gesture_reset()
         # Never leave a live microphone recording invisibly in the background on window close
         if self._controller is not None and self._controller.state == AppState.RECORDING:
             self._controller.cancel()

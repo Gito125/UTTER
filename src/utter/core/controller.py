@@ -7,7 +7,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from utter.audio.capture import AudioCaptureProtocol, compute_pcm_rms_dbfs
 from utter.config.history import HistoryEntry, HistoryStore
@@ -24,8 +24,11 @@ logger = logging.getLogger("utter.controller")
 
 MIN_AUDIO_DURATION_S = 0.25
 MIN_SPEECH_RMS_DBFS = -58.0
-MAX_RECORDING_DURATION_S = 1800.0  # 30-minute safety cap (~57 MB PCM RAM)
+MAX_RECORDING_DURATION_S = 1800.0  # 30-minute safety cap for Toggle (~57 MB PCM RAM)
+MAX_HOLD_DURATION_S = 600.0  # 10-minute safety cap for Hold mode
 TOGGLE_REPEAT_DEBOUNCE_S = 0.65  # Ignore accidental GNOME key-repeat bounce on Super+Alt+Space
+
+RecordingOrigin = Literal["hold", "toggle", "button"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +98,8 @@ class UtterController:
         self._max_duration_triggered: bool = False
         self._deferred_model_reload: bool = False
         self._last_toggle_start_ts: float = 0.0
+        self._recording_origin: RecordingOrigin = "button"
+        self._last_ended_empty_hold: bool = False
         self._engine_telemetry: EngineTelemetry = EngineTelemetry()
 
         self._transcript_listeners: list[TranscriptCallback] = []
@@ -117,6 +122,20 @@ class UtterController:
     @property
     def engine_telemetry(self) -> EngineTelemetry:
         return self._engine_telemetry
+
+    @property
+    def recording_origin(self) -> RecordingOrigin:
+        return self._recording_origin
+
+    @property
+    def should_auto_hide_empty(self) -> bool:
+        """True when a Hold-mode recording ended with silence/no recognizable speech."""
+        return self._last_ended_empty_hold
+
+    @property
+    def is_hold_session(self) -> bool:
+        """True if the active or just-completed dictation cycle originated from Hold mode."""
+        return self._recording_origin == "hold"
 
     def on_transcript_update(self, cb: TranscriptCallback) -> None:
         self._transcript_listeners.append(cb)
@@ -247,16 +266,19 @@ class UtterController:
         """Toggle recording cleanly with key-repeat bounce protection."""
         if self.sm.state in (AppState.IDLE, AppState.REVIEW, AppState.COPIED, AppState.ERROR):
             self._last_toggle_start_ts = time.monotonic()
-            self.start_recording()
+            self.start_recording(origin="toggle")
         elif self.sm.state == AppState.RECORDING:
             if (time.monotonic() - self._last_toggle_start_ts) < TOGGLE_REPEAT_DEBOUNCE_S:
                 return
             self.stop_recording()
 
-    def start_recording(self) -> None:
+    def start_recording(self, *, origin: RecordingOrigin = "button") -> None:
         """Begin microphone capture immediately (even while model is still loading)."""
         if self.sm.state == AppState.FINALIZING:
             return
+
+        self._recording_origin = origin
+        self._last_ended_empty_hold = False
 
         # Release any prior completed session's transient PCM
         with self._stream_lock:
@@ -331,8 +353,26 @@ class UtterController:
 
     def _on_max_duration_reached(self) -> None:
         if self.sm.state == AppState.RECORDING:
-            self._emit_notice("Reached 30-minute recording limit — finalizing transcription.")
+            if self._recording_origin == "hold":
+                self._emit_notice("Reached 10-minute Hold limit — finalizing transcription.")
+            else:
+                self._emit_notice("Reached 30-minute recording limit — finalizing transcription.")
             self.stop_recording()
+
+    def stop_hold_recording(self) -> bool:
+        """Stop recording ONLY if the active session was started by Hold mode."""
+        if self.sm.state != AppState.RECORDING or self._recording_origin != "hold":
+            return False
+        self.stop_recording()
+        return True
+
+    def cancel_hold_tap(self) -> bool:
+        """Quietly cancel an accidental quick tap without showing a warning toast."""
+        if self.sm.state != AppState.RECORDING or self._recording_origin != "hold":
+            return False
+        self._last_ended_empty_hold = False
+        self.cancel()
+        return True
 
     def stop_recording(self) -> None:
         """Stop microphone capture, validate audio, and finalize transcription."""
@@ -360,10 +400,11 @@ class UtterController:
                 self._engine.cancel_session(sess.session_id)
             sess.clear_audio()
             self._session = None
+            self._last_ended_empty_hold = self._recording_origin == "hold"
             self.sm.transition(AppState.IDLE)
             self._sync_idle_timer()
             self._apply_deferred_model_reload_if_needed()
-            if duration < MIN_AUDIO_DURATION_S and self.settings.recording_mode == "hold":
+            if duration < MIN_AUDIO_DURATION_S and self._recording_origin == "hold":
                 self._emit_notice(
                     f"Hold {self.settings.shortcut} while speaking, then release "
                     "(or switch to Toggle mode)."
@@ -447,6 +488,7 @@ class UtterController:
                 self._engine.cancel_session(sess.session_id)
             sess.clear_audio()
         self._pending_finalize_replay = False
+        self._last_ended_empty_hold = False
         if self.sm.state != AppState.IDLE:
             self.sm.transition(AppState.IDLE)
         self._sync_idle_timer()
@@ -487,8 +529,8 @@ class UtterController:
         return self._destination
 
     def should_auto_deliver_review(self) -> bool:
-        """Return True if opt-in auto-delivery on stop is enabled (skips Review, never Enter)."""
-        return bool(self.settings.auto_deliver_on_stop)
+        """Return True for Hold-mode sessions or when opt-in auto-delivery on stop is enabled."""
+        return self._recording_origin == "hold" or bool(self.settings.auto_deliver_on_stop)
 
     def _finish_delivery(self, cleaned: str, result: DeliveryResult) -> DeliveryResult:
         if result.ok:
@@ -609,6 +651,7 @@ class UtterController:
         """Reset from COPIED back to IDLE after toast/hide."""
         if self.sm.state == AppState.COPIED:
             self._session = None
+            self._last_ended_empty_hold = False
             self.sm.transition(AppState.IDLE)
             self._sync_idle_timer()
             self._apply_deferred_model_reload_if_needed()
@@ -651,7 +694,10 @@ class UtterController:
             duration_s = sess.audio_duration_s
         if should_stream:
             self._engine.send_pcm(pcm)
-        if duration_s >= MAX_RECORDING_DURATION_S and not self._max_duration_triggered:
+        max_duration = (
+            MAX_HOLD_DURATION_S if self._recording_origin == "hold" else MAX_RECORDING_DURATION_S
+        )
+        if duration_s >= max_duration and not self._max_duration_triggered:
             self._max_duration_triggered = True
             self._dispatch(self._on_max_duration_reached)
 
@@ -691,8 +737,10 @@ class UtterController:
             msg_engine = msg.get("engine")
             msg_model = msg.get("model")
             # Ignore stale `loaded` frames from a superseded profile during rapid switching
-            if msg_engine is not None and msg_model is not None and (
-                str(msg_engine) != active.engine or str(msg_model) != active.model_id
+            if (
+                msg_engine is not None
+                and msg_model is not None
+                and (str(msg_engine) != active.engine or str(msg_model) != active.model_id)
             ):
                 return
 
@@ -752,6 +800,7 @@ class UtterController:
                 if not final_text:
                     sess.clear_audio()
                     self._session = None
+                    self._last_ended_empty_hold = self._recording_origin == "hold"
                     self.sm.transition(AppState.IDLE)
                     self._sync_idle_timer()
                     self._apply_deferred_model_reload_if_needed()
@@ -785,9 +834,8 @@ class UtterController:
                 ):
                     self._auto_recovery_attempted = True
                     self._pending_finalize_replay = True
-                    if (
-                        self.sm.state != AppState.FINALIZING
-                        and self.sm.can_transition(AppState.FINALIZING)
+                    if self.sm.state != AppState.FINALIZING and self.sm.can_transition(
+                        AppState.FINALIZING
                     ):
                         self.sm.transition(AppState.FINALIZING)
                     self.preload_engine()

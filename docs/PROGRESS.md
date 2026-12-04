@@ -18,7 +18,8 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 | Phase 3 | UI Overhaul, Polish & Accessibility | `phase-3-polish` | ✅ Complete (merged to `main`) |
 | Phase 4 | Workflow & Power Features (v0.2) | `phase-4-workflow` | ✅ Complete (merged to `main`) |
 | Phase 5 | Agent Handoff (v0.3) | `phase-5-agent-handoff` | ✅ Complete (merged to `main`) |
-| Fine-Tuning | Reliability, Smart Mic, Clean RAM & Launcher Polish | `fine-tuning` | 🚧 Implemented (awaiting final test/lint run & sign-off) |
+| Fine-Tuning | Reliability, Smart Mic, Clean RAM & Launcher Polish | `fine-tuning` | ✅ Merged to `main` |
+| Hold-to-Talk | Rock-Solid Hold Mode, Portal Recovery & Auto-Paste Guard | `fine-tuning-hold-to-talk` | ✅ Complete (merged to `main`) |
 | Phase 6+ | Future / Opt-in Cloud & AI Polish | `phase-6-future` | 📋 Backlog |
 
 ---
@@ -160,6 +161,21 @@ Each phase must meet **all exit criteria** (functionality, tests, lint/type-chec
 - [x] **UI/UX, Auto-Paste, Text Cleanup & Resilience Polish:** Safe copy-hide timer, modifier/subpage shortcut guards, auto-pop to Main on `RECORDING`, stop-mic on window close or engine error, Auto-Paste post-suspend session retry, single-pass vocabulary regex + lowercase-preserving `spoken_commands`, word-boundary doubtful underlines, rotating logs, corrupt `config.toml` fallback, `HistoryStore.trim()`, and 30-minute safety cap
 - [x] **Regression Tests Added:** Unit, integration, engine, and live GTK4 UI regression tests covering idle unload, cold-start attach, RAM-clean worker restart, mic ranking/fallback, cache detection, corrupt settings, and text/UI edge cases
 - [ ] **Verification Gate & Desktop Sync:** Run `pytest`, `ruff`, `mypy`, and `./scripts/install-desktop.sh` on APHELION and confirm live desktop sign-off before merging `fine-tuning` → `main`
+
+---
+
+## Hold-to-Talk Reliability Pass
+
+**Branch:** `fine-tuning-hold-to-talk`  
+**Goal:** Make `Super+Alt+Space` Hold mode rock-solid on both APHELION (Fedora 45 / GNOME 51) and Fedora 43 (GNOME 49): hold opens and starts recording immediately, release transcribes, pastes into the active app, and closes silently — without ever wedging on modifier-first releases or conflicting with Toggle mode.
+
+### Deliverables
+- [x] **Live GNOME 51.1 Probe & Reusable Script:** Added `scripts/probe-hold-shortcut.sh` (privacy-safe timing-only probe, reusable on Fedora 43) and identified the two root causes: modifier-first releases emit zero `Deactivated` signals, and non-`.desktop` launches require `org.freedesktop.host.portal.Registry.Register(APP_ID, {})`.
+- [x] **Pure-Python `HoldGestureTracker` (`src/utter/core/hold_gesture.py`):** Auto-adapts across repeat-stream (GNOME 51), pulse-pair, and clean press/release compositors using compositor timestamps, live GNOME keyboard repeat settings, liveness watchdog, and GTK modifier-release backup.
+- [x] **Hardened `PortalHoldShortcut` (`src/utter/system/shortcuts.py`):** Registers host `app_id`, surfaces D-Bus call errors, tracks session state machine, recovers automatically on `Session::Closed` / portal restart with exponential backoff, forwards `activation_token`, replaces 60 Hz INFO spam with one summary line per gesture, and restores Toggle fallback if Hold fails.
+- [x] **Hold Cycle Orchestration & Guards:** Recording origin tracking (`hold` vs `toggle` vs `button`), capture-before-present latency fix, queued re-hold during `FINALIZING`/`COPIED`, Hold-only automatic delivery & silent close (Toggle unchanged), 10-minute Hold safety cap (Toggle keeps 30 min), Auto-Paste modifier-release wait guard, bare-`Space` disabled in Hold mode, and Settings `Quick tap` option (`Cancel quietly` / `Tap to toggle (experimental)`) plus Hold-aware shortcut status/conflict hygiene (`--install-shortcut`, Settings button).
+- [x] **Automated Verification:** 62/62 `pytest` (including live GTK4 UI tests and full 11-gesture APHELION trace replay), `ruff check`, `ruff format --check`, and `mypy src/utter` all passing with zero errors.
+- [x] **Live Desktop Sign-Off:** Verified Hold-to-Talk live on APHELION (full dictation + accidental tap + silent auto-paste) and merged `fine-tuning-hold-to-talk` → `main`.
 
 ---
 
