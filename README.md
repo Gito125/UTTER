@@ -140,6 +140,7 @@ engine/.venv/bin/mypy --config-file engine/pyproject.toml engine/src/utter_engin
 
 | Document | Purpose |
 |---|---|
+| [INSTALL.md](docs/INSTALL.md) | Step-by-step installation, setup & troubleshooting on Fedora (43 / 45) |
 | [VISION.md](docs/VISION.md) · [PRD.md](docs/PRD.md) · [SRS.md](docs/SRS.md) | Product vision, requirements, and behavioral specification |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Two-process architecture, state machine, IPC protocol & design tokens |
 | [BENCHMARKS.md](docs/BENCHMARKS.md) | Measured APHELION benchmarks across 6 local models on real voice |
